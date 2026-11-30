@@ -82,7 +82,7 @@ wrong way, shows up here first.
   sketch), before closing the sketch either:
   - `fully_define_sketch {}`: SolidWorks Fully Define plus dimensions tying the profile to the origin; or
   - `add_sketch_dimension {"kind": "horizontal", "entities": [{"segment": [50, 0]}], "value": 100}` and
-    `add_sketch_relation {"relation": "coincident", "entities": [{"point": [0, 0]}, "origin"]}` for chosen
+    `add_sketch_relation {"relation": "coincident", "entities": [{"point": [0, 0]}, {"origin": true}]}` for chosen
     dimensions (design intent). Entities are picked by sketch x/y: `point` = an end point or centre,
     `segment` = the line/arc/circle through that spot.
   The results report `sketch_status`; the dimension names (`D1@Sketch1`) work with `set_dimension` and

@@ -108,7 +108,7 @@ def test_context_file_found_in_any_subfolder_but_not_a_stray_claude_md(tmp_path,
 
 
 @pytest.mark.parametrize("tool,args", [
-    ("add_sketch_relation", {"relation": "coincident", "entities": [{"point": [0, 0]}, "origin"]}),
+    ("add_sketch_relation", {"relation": "coincident", "entities": [{"point": [0, 0]}, {"origin": True}]}),
     ("add_sketch_dimension", {"kind": "diameter", "entities": [{"segment": [10, 0]}], "value": 12}),
     ("fully_define_sketch", {}),
     ("create_reference_plane", {"mode": "angle", "references": [{"plane": "Top"}, {"edge": [50, 0, 0]}], "angle": 30}),

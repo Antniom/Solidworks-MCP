@@ -223,18 +223,19 @@ class DocumentOperations:
             logger.error(f"Create assembly error: {e}\n{traceback.format_exc()}")
             return self._result(False, f"Error: {e}", SwErrors.swFileLoadError)
     
-    def create_new_drawing(self, paper_size: str = "A4") -> Dict:
+    def create_new_drawing(self, paper_size: Optional[str] = None) -> Dict:
         """
         Create a new drawing document
-        
+
         Args:
-            paper_size: Paper size (A4, A3, A2, A1, Letter)
-        
+            paper_size: Paper size (A4, A3, A2, A1, A0, Letter, Legal). Omitted: the drawing template's
+                own sheet is kept.
+
         Returns:
             Result dictionary with document info
         """
         VALID_PAPER_SIZES = ["A4", "A3", "A2", "A1", "A0", "Letter", "Legal"]
-        if (paper_size or "").strip().upper() not in [p.upper() for p in VALID_PAPER_SIZES]:
+        if paper_size is not None and str(paper_size).strip().upper() not in [p.upper() for p in VALID_PAPER_SIZES]:
             return self._result(
                 False,
                 f"Invalid paper size '{paper_size}'. Valid paper sizes are: {', '.join(VALID_PAPER_SIZES)}",
@@ -266,7 +267,8 @@ class DocumentOperations:
             sheet_mm = self._apply_sheet_size(doc, paper_size)
 
             return self._result(True, f"Created drawing: {title}"
-                              + (f" ({paper_size}, {sheet_mm[0]:g} x {sheet_mm[1]:g} mm)" if sheet_mm else ""),
+                              + (f" ({paper_size or 'template sheet'}, {sheet_mm[0]:g} x {sheet_mm[1]:g} mm)"
+                                 if sheet_mm else ""),
                               SwErrors.swSuccess,
                               {"name": title, "type": "Drawing", "paper_size": paper_size, "sheet_size_mm": sheet_mm})
 
@@ -282,7 +284,8 @@ class DocumentOperations:
 
     def _apply_sheet_size(self, doc: Any, paper_size: str) -> Optional[list]:
         """The drawing template decides the sheet size, so `paper_size` used to be ignored (an 'A3'
-        drawing came out Letter). Resize the current sheet; returns the resulting [w, h] in mm."""
+        drawing came out Letter). Resize the current sheet when a size was asked for and the sheet is
+        neither that size in landscape nor in portrait; returns the resulting [w, h] in mm."""
         spec = self._PAPER_SIZES.get(str(paper_size or "").strip().upper())
         try:
             sheet = get_attr_or_call(doc, "GetCurrentSheet")
@@ -291,7 +294,10 @@ class DocumentOperations:
             if spec is not None:
                 code, w, h = spec
                 props = list(get_attr_or_call(sheet, "GetProperties2") or [])
-                if not (len(props) >= 7 and abs(props[5] - w) < 1e-4 and abs(props[6] - h) < 1e-4):
+                same = len(props) >= 7 and (
+                    (abs(props[5] - w) < 1e-4 and abs(props[6] - h) < 1e-4)
+                    or (abs(props[5] - h) < 1e-4 and abs(props[6] - w) < 1e-4))
+                if not same:
                     if not sheet.SetSize(code, w, h):
                         sheet.SetSize(12, w, h)  # user-defined size of the same dimensions
                     get_attr_or_call(doc, "EditRebuild3")

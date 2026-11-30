@@ -848,7 +848,7 @@ _TOOL_HANDLERS: Dict[str, Callable[[dict], Dict[str, Any]]] = {
     'add_mate': _auto('add_mate', ('mate_type', 'coincident'), ('entity1', ''), ('entity2', ''), 'comp1', 'comp2', ('align', 0), ('flip', False), ('distance', 0.0), ('angle', 0.0), 'min_limit', 'max_limit', 'unit', ('use_selection', False), 'gear_ratio'),
     'check_interference': _auto('check_interference', ('treat_coincidence_as_interference', False)),
     'list_components': _auto('list_components'),
-    'create_drawing_from_model': _auto('create_drawing_from_model', 'model_path', ('view_name', '*Isometric'), ('x', 0.1), ('y', 0.1), ('paper_size', 'A4'), 'unit'),
+    'create_drawing_from_model': _auto('create_drawing_from_model', 'model_path', ('view_name', '*Isometric'), ('x', 0.1), ('y', 0.1), 'paper_size', 'unit'),
     'add_sketch_relation': _auto('add_sketch_relation', ('relation', ''), ('entities', []), 'unit'),
     'add_sketch_dimension': _auto('add_sketch_dimension', ('kind', 'smart'), ('entities', []), 'value', 'text_at', 'unit'),
     'fully_define_sketch': _auto('fully_define_sketch', ('anchor_to_origin', True)),
@@ -888,7 +888,7 @@ _TOOL_HANDLERS: Dict[str, Callable[[dict], Dict[str, Any]]] = {
     'create_document': _route('type', {
         'part': _auto('create_new_part'),
         'assembly': _auto('create_new_assembly'),
-        'drawing': _auto('create_new_drawing', ('paper_size', 'A4')),
+        'drawing': _auto('create_new_drawing', 'paper_size'),
     }, default='part'),
     'create_sketch': _create_sketch,
     'get_feature_tree': _route('detail', {

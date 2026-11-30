@@ -23,31 +23,38 @@ _SKETCH_ENTITIES: Dict[str, Any] = {
     "type": "array",
     "minItems": 1,
     "maxItems": 4,
-    "description": ("Sketch entities, picked by position: {\"point\": [x, y]} = the sketch point (end point, centre) "
-                    "there; {\"segment\": [x, y]} = the line/arc/circle passing nearest (within 0.5 mm); \"origin\" = "
-                    "the model origin. [x, y] is sketch-local, [x, y, z] a world point on the sketch plane. For "
-                    "symmetric, list the two entities then the centreline."),
+    "description": ("Sketch entities, picked by position, each an object with exactly one key: {\"point\": [x, y]} = "
+                    "the sketch point (end point, centre) there; {\"segment\": [x, y]} = the line/arc/circle passing "
+                    "nearest (within 0.5 mm); {\"origin\": true} = the model origin. [x, y] is sketch-local, [x, y, z] a "
+                    "world point on the sketch plane. For symmetric, list the two entities then the centreline."),
+    # Plain object (no oneOf/anyOf): some MCP clients (Gemini) reject schema combinators.
+    # Exactly-one-key is checked by the tool.
     "items": {
-        "oneOf": [
-            {"type": "string", "enum": ["origin"]},
-            {"type": "object", "properties": {"point": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 3}},
-             "required": ["point"], "additionalProperties": False},
-            {"type": "object", "properties": {"segment": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 3}},
-             "required": ["segment"], "additionalProperties": False},
-        ]
+        "type": "object",
+        "properties": {
+            "point": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 3},
+            "segment": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 3},
+            "origin": {"type": "boolean"},
+        },
+        "additionalProperties": False,
+        "minProperties": 1,
+        "maxProperties": 1,
     },
 }
 
 
 _MODEL_REF: Dict[str, Any] = {
-    "oneOf": [
-        {"type": "object", "properties": {k: {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3}},
-         "required": [k], "additionalProperties": False}
-        for k in ("face", "edge", "vertex")
-    ] + [
-        {"type": "object", "properties": {k: {"type": "string"}}, "required": [k], "additionalProperties": False}
-        for k in ("plane", "feature")
-    ]
+    "type": "object",
+    "properties": {
+        "face": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
+        "edge": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
+        "vertex": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
+        "plane": {"type": "string"},
+        "feature": {"type": "string"},
+    },
+    "additionalProperties": False,
+    "minProperties": 1,
+    "maxProperties": 1,
 }
 _MODEL_REF_HINT = ("{\"face\" | \"edge\" | \"vertex\": [x, y, z]} = the entity at that world point; {\"plane\": \"Front\"} "
                    "= a standard or named plane; {\"feature\": \"Axis1\"} = any named feature")
@@ -87,7 +94,7 @@ def _build_tools() -> List[Tool]:
                 "type": "object",
                 "properties": {
                     "type": {"type": "string", "enum": ["part", "assembly", "drawing"], "default": "part", "description": "Document type"},
-                    "paper_size": {"type": "string", "enum": ["A4", "A3", "A2", "A1", "Letter"], "default": "A4", "description": "Sheet size (drawings only)"}
+                    "paper_size": {"type": "string", "enum": ["A4", "A3", "A2", "A1", "Letter"], "description": "Sheet size (drawings only); omit to keep the drawing template's sheet"}
                 },
                 "required": []
             }
@@ -1250,7 +1257,7 @@ def _build_tools() -> List[Tool]:
                     "x": {"type": "number", "default": 0.1, "description": "View X position on sheet, in metres unless unit is given"},
                     "y": {"type": "number", "default": 0.1, "description": "View Y position on sheet, in metres unless unit is given"},
                     "unit": {"type": "string", "enum": ["mm", "inch", "m", "cm"], "description": "Unit of x/y. Omit for metres."},
-                    "paper_size": {"type": "string", "default": "A4", "enum": ["A4", "A3", "A2", "A1", "Letter"], "description": "Sheet size"}
+                    "paper_size": {"type": "string", "enum": ["A4", "A3", "A2", "A1", "Letter"], "description": "Sheet size; omit to keep the drawing template's sheet"}
                 },
                 "required": []
             }

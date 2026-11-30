@@ -2406,24 +2406,31 @@ class FeatureOperations:
             if dtype != "Part":
                 return self._result(False, "create_hole_wizard requires a Part document", SwErrors.swInvalidDocumentType)
 
+            target_m = None
             if point is not None:
                 if not isinstance(point, (list, tuple)) or len(point) != 3:
                     return self._result(False, "point must be [x, y, z]", SwErrors.swInvalidParameter)
-                sel = self.select_entity(target_type="face", point=list(point), unit=unit)
-                if not sel.get("success"):
-                    return self._result(False, f"create_hole_wizard: no face at point {list(point)} {unit}: "
-                                               f"{sel.get('message')}", SwErrors.swSelectionError)
-            target_m = None
-            if point is not None:
                 target_m = [self._units.to_meters(float(v), unit) for v in point]
+                # The face the point lies on, not the first face a view ray hits (which could be the
+                # opposite side of the part).
+                sel = self._select_nearest_topology(doc, "face", target_m, 0, append=False)
+                if not sel.get("success"):
+                    return self._result(False, f"create_hole_wizard: no face at point {list(point)} {unit} "
+                                               f"({sel.get('message')})", SwErrors.swSelectionError)
             else:
                 try:
                     pick = doc.SelectionManager.GetSelectionPoint2(1, -1)
-                    if pick and len(pick) >= 3:
-                        target_m = [float(v) for v in pick[:3]]
+                    face = doc.SelectionManager.GetSelectedObject6(1, -1)
+                    if pick and len(pick) >= 3 and face is not None:
+                        cand = [float(v) for v in pick[:3]]
                         asked = getattr(self, "_last_face_pick_m", None)
-                        if asked and math.dist(asked, target_m) < 0.001:
-                            target_m = list(asked)  # the point the caller asked for, not the ray hit
+                        if asked and math.dist(asked, cand) < 0.001:
+                            cand = list(asked)  # the point the caller asked for, not the ray hit
+                        # Only a pick point on the selected face is a placement (a face selected by
+                        # geometry or name has no meaningful pick point).
+                        on = list(get_attr_or_call(face, "GetClosestPointOn", *cand))[:3]
+                        if math.dist(on, cand) < 1e-5:
+                            target_m = cand
                 except Exception:
                     target_m = None
 
@@ -2660,6 +2667,9 @@ class FeatureOperations:
             sketch = get_object_member(sketch_feat, "GetSpecificFeature2")
             xf = get_attr_or_call(sketch, "ModelToSketchTransform")
             local = transform_point(xf.ArrayData, target_m)
+            if abs(local[2]) > 1e-5:
+                return {"success": False, "message": f"the point is {abs(local[2]) * 1000:.3f} mm off the face the "
+                                                     "hole was placed on"}
             sk_name = str(sketch_feat.Name)
 
             doc.ClearSelection2(True)

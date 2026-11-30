@@ -9,7 +9,7 @@ sketch anchored to the origin, so the sketch becomes parametric.
 Entities are picked by position in the active sketch:
   {"point": [x, y]}    the sketch point (end point, centre, ...) at x, y
   {"segment": [x, y]}  the sketch line/arc/circle passing nearest to x, y
-  "origin"             the model origin
+  {"origin": true}     the model origin (the string "origin" is accepted too)
 Two values are sketch-local x/y; three values are a world point on the sketch plane.
 """
 
@@ -110,11 +110,12 @@ class SketchConstraintOperations:
         pts = list(get_attr_or_call(sk, "GetSketchPoints2") or [])
         out = []
         for ref in entities:
-            if isinstance(ref, str) and ref.strip().lower() == "origin":
+            if (isinstance(ref, str) and ref.strip().lower() == "origin") or (isinstance(ref, dict) and ref.get("origin")):
                 out.append(("origin", None, (0.0, 0.0)))
                 continue
             if not isinstance(ref, dict) or len(ref) != 1 or not ({"point", "segment"} & set(ref)):
-                raise ValueError(f"each entity is {{'point': [x, y]}}, {{'segment': [x, y]}} or 'origin'; got {ref!r}")
+                raise ValueError(f"each entity is {{'point': [x, y]}}, {{'segment': [x, y]}} or {{'origin': true}}; "
+                                 f"got {ref!r}")
             kind = "point" if "point" in ref else "segment"
             q = self._pick_xy_m(ref[kind], unit)
             if kind == "point":

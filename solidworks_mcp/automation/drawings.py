@@ -40,7 +40,7 @@ class DrawingOperations:
         view_name: str = "*Isometric",
         x: float = 0.1,
         y: float = 0.1,
-        paper_size: str = "A4",
+        paper_size: Optional[str] = None,
         unit: Optional[str] = None,
     ) -> Dict:
         """
