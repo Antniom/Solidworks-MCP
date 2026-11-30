@@ -316,11 +316,20 @@ def _build_tools() -> List[Tool]:
                 "Create a new sketch on a reference plane (optionally offset), on a body face by 1-based face_index, "
                 "or on the body face found at face_point. Sketch on faces rather than planes for cuts into existing geometry. "
                 "Draw coordinates are sketch-local: the result reports sketch_frame (origin and world directions of sketch X/Y) "
-                "and warns when they differ from world X/Y. Offset planes are hidden after creation."
+                "and warns when they differ from world X/Y. Offset planes are hidden after creation. "
+                "The sketch is fully defined automatically (relations, dimensions, tied to the origin) when close_sketch "
+                "or the feature that uses it ends it; its dimensions (D1@Sketch1, ...) can then be driven with set_dimension."
             ),
             inputSchema={
                 "type": "object",
                 "properties": {
+                    "constrain": {
+                        "type": "boolean",
+                        "default": True,
+                        "description": ("Fully define this sketch automatically when it is closed or used by a feature; "
+                                        "relations and dimensions you added yourself are kept and only the missing ones "
+                                        "are added. false leaves the sketch as drawn (under-defined)")
+                    },
                     "plane": {
                         "type": "string",
                         "enum": ["Front", "Top", "Right", "XY", "XZ", "YZ"],

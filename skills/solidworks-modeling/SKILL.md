@@ -77,16 +77,23 @@ wrong way, shows up here first.
 - `draw_closed_profile {"points": [[x, y], ...]}` handles straight-edged outlines only. Arcs need `draw_arc`.
 - Use true circles and arcs, never chains of short lines. Faceted profiles can't be found by
   `surface_type: "cylinder"` selection, break fillets and Hole Wizard placement, and machine badly.
-- **Parametric sketches.** The draw tools add no relations or dimensions, so a sketch is under-defined and
-  only feature dimensions can be changed later. When the user will edit sizes (or asks for a fully defined
-  sketch), before closing the sketch either:
-  - `fully_define_sketch {}`: SolidWorks Fully Define plus dimensions tying the profile to the origin; or
-  - `add_sketch_dimension {"kind": "horizontal", "entities": [{"segment": [50, 0]}], "value": 100}` and
-    `add_sketch_relation {"relation": "coincident", "entities": [{"point": [0, 0]}, {"origin": true}]}` for chosen
-    dimensions (design intent). Entities are picked by sketch x/y: `point` = an end point or centre,
-    `segment` = the line/arc/circle through that spot.
-  The results report `sketch_status`; the dimension names (`D1@Sketch1`) work with `set_dimension` and
-  the interactive studio.
+- **Sketches are fully defined automatically.** When `close_sketch`, `extrude_sketch`, `cut_extrude`,
+  `revolve_sketch`, `sheet_metal_face` or `sheet_metal_cut` ends a sketch, the server runs Fully Define on it
+  and ties the profile to the origin. The geometry does not move. The result ends with
+  `| sketch fully defined (+N dimensions)` and carries `sketch_constraints`; if it says the sketch was left
+  under-defined, the feature was still built, so fix the sketch only if the user needs it parametric.
+  - Then `get_dimensions` lists the sketch dimensions (`D1@Sketch1`, ...), and `set_dimension` and the
+    interactive studio can drive them.
+  - **Design intent:** the automatic scheme is generic (often baseline dimensions from a corner). When sizes
+    matter to the user (overall width, hole spacing, distance from an edge), add those first, before ending
+    the sketch; Fully Define keeps them and only fills the gaps:
+    `add_sketch_dimension {"kind": "horizontal", "entities": [{"segment": [50, 0]}], "value": 100}`,
+    `add_sketch_relation {"relation": "coincident", "entities": [{"point": [0, 0]}, {"origin": true}]}`.
+    Entities are picked by sketch x/y: `point` = an end point or centre, `segment` = the line/arc/circle
+    through that spot. `fully_define_sketch {}` runs the same step on demand.
+  - `create_sketch {"constrain": false}` leaves one sketch as drawn (under-defined), for example a
+    throw-away construction sketch. The user can turn the automatic step off with the environment variable
+    `SW_MCP_AUTO_CONSTRAIN=0`.
 - `create_reference_plane` makes offset, angled, mid- and three-point planes from faces, edges, vertices or
   planes; sketch on one with `create_sketch {"plane_name": "Plane1"}`.
 

@@ -193,6 +193,24 @@ def test_environment_failures_are_not_auto_reported():
     assert int(SwErrors.swSolidWorksNotFound) not in issue_reporter.AUTO_REPORT_CODES
 
 
+def test_auto_constrain_runs_only_before_sketch_consuming_tools(monkeypatch):
+    calls = []
+    monkeypatch.setattr(server, "_auto_constrain_active_sketch",
+                        lambda: calls.append(1) or {"fully_defined": True, "dimensions_added": 3})
+    res = server._with_auto_constrain("extrude_sketch", lambda: {"success": True, "message": "Extruded", "data": {}})
+    assert calls and res["message"].endswith("sketch fully defined (+3 dimensions)")
+    assert res["data"]["sketch_constraints"]["fully_defined"]
+    calls.clear()
+    res = server._with_auto_constrain("fillet_edges", lambda: {"success": True, "message": "Fillet", "data": {}})
+    assert not calls and res["message"] == "Fillet"
+
+
+def test_auto_constrain_can_be_switched_off(monkeypatch):
+    monkeypatch.setenv("SW_MCP_AUTO_CONSTRAIN", "0")
+    assert server._auto_constrain_active_sketch() is None
+    assert server._validate_tool_arguments("create_sketch", {"plane": "Front", "constrain": False}) is None
+
+
 def test_drawing_unit_is_not_auto_filled():
     from solidworks_mcp.tool_schemas import length_unit_arguments
     assert "unit" not in length_unit_arguments("create_drawing_from_model")  # x/y stay metres by default

@@ -289,13 +289,68 @@ def _get_capabilities(arguments: dict) -> Dict[str, Any]:
 def _create_sketch(arguments: dict) -> Dict[str, Any]:
     point = arguments.get("face_point")
     if point is not None:
-        return sw_automation.create_sketch_on_face(x=point[0], y=point[1], z=point[2], unit=arguments.get("unit"))
-    return sw_automation.create_sketch(
-        plane=arguments.get("plane_name") or arguments.get("plane", "Front"),
-        offset=arguments.get("offset", 0.0),
-        face_index=arguments.get("face_index"),
-        unit=arguments.get("unit"),
-    )
+        res = sw_automation.create_sketch_on_face(x=point[0], y=point[1], z=point[2], unit=arguments.get("unit"))
+    else:
+        res = sw_automation.create_sketch(
+            plane=arguments.get("plane_name") or arguments.get("plane", "Front"),
+            offset=arguments.get("offset", 0.0),
+            face_index=arguments.get("face_index"),
+            unit=arguments.get("unit"),
+        )
+    if res.get("success"):
+        # Remember for this sketch whether it is fully defined automatically when it is used.
+        sw_automation._sketch_auto_constrain = bool(arguments.get("constrain", True)) and _auto_constrain_enabled()
+        if isinstance(res.get("data"), dict):
+            res["data"]["auto_constrain"] = sw_automation._sketch_auto_constrain
+    return res
+
+
+# Tools that end the sketch being edited: the sketch is fully defined just before them.
+_SKETCH_CONSUMING_TOOLS = {"close_sketch", "extrude_sketch", "cut_extrude", "revolve_sketch",
+                           "sheet_metal_face", "sheet_metal_cut"}
+
+
+def _auto_constrain_enabled() -> bool:
+    return os.environ.get("SW_MCP_AUTO_CONSTRAIN", "1").strip().lower() not in ("0", "false", "no", "off")
+
+
+def _auto_constrain_active_sketch() -> Optional[Dict[str, Any]]:
+    """
+    Fully define the sketch being edited (relations, dimensions, tied to the origin) before a tool
+    ends it, so every sketch is fully defined and its dimensions can be driven with set_dimension.
+    Skipped when the sketch was created with constrain=false or SW_MCP_AUTO_CONSTRAIN=0. Never
+    blocks the tool: a sketch that cannot be fully defined is reported and used as it is.
+    """
+    if not getattr(sw_automation, "_sketch_auto_constrain", True) or not _auto_constrain_enabled():
+        return None
+    try:
+        doc, err = sw_automation.get_active_doc()
+        if err or sw_automation.get_document_type(doc) == "Drawing":
+            return None
+        if get_attr_or_call(doc.SketchManager, "ActiveSketch") is None:
+            return None
+        res = sw_automation.fully_define_sketch(anchor_to_origin=True)
+        data = res.get("data") or {}
+        return {"fully_defined": bool(res.get("success")), "sketch_status": data.get("sketch_status"),
+                "dimensions_added": data.get("dimensions_added"),
+                "message": None if res.get("success") else res.get("message")}
+    except Exception as e:
+        logger.warning(f"auto-constrain skipped: {e}")
+        return {"fully_defined": False, "message": f"auto-constrain skipped: {e}"}
+
+
+def _with_auto_constrain(name: str, run: Callable[[], Dict[str, Any]]) -> Dict[str, Any]:
+    info = _auto_constrain_active_sketch() if name in _SKETCH_CONSUMING_TOOLS else None
+    res = run()
+    if info is not None and isinstance(res, dict):
+        if isinstance(res.get("data"), dict) or res.get("data") is None:
+            res["data"] = dict(res.get("data") or {})
+            res["data"]["sketch_constraints"] = info
+        note = (f"sketch fully defined (+{info.get('dimensions_added') or 0} dimensions)" if info["fully_defined"]
+                else f"sketch left {str(info.get('sketch_status') or 'under_defined').replace('_', ' ')}: "
+                     f"{info.get('message')}")
+        res["message"] = f"{res.get('message', '')} | {note}"
+    return res
 
 
 def _world_draw(build: Callable[[dict, Callable[[str], Optional[Tuple[float, float]]]], Dict[str, Any]]):
@@ -1003,7 +1058,7 @@ def _dispatch(name: str, arguments: dict) -> Dict[str, Any]:
         for key in unit_args:
             if arguments.get(key) is None:
                 arguments[key] = _session_unit()
-    return handler(arguments)
+    return _with_auto_constrain(name, lambda: handler(arguments))
 
 
 

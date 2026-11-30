@@ -37,7 +37,10 @@ Rename features first (`manage_feature` with `"action": "rename"`) and pass labe
 ```
 
 `feature_filter` (for example `"Boss-Extrude1"`) limits the studio to one feature. Dimension names come
-from `get_dimensions`.
+from `get_dimensions`. Sketches are fully defined automatically, so sketch sizes (width, hole diameter,
+position from the origin) appear as `D1@Sketch1`-style dimensions next to the feature depths: give the ones
+the user cares about readable `dimension_labels` ("Plate Width", "Bore Diameter") and leave purely
+positional ones out with `feature_filter` when they clutter the sliders.
 
 ## Showing it to the user
 
