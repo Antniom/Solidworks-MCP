@@ -12,17 +12,17 @@ set_units {"unit": "mm"}
 
 // 2. Flange: Ø120 x 15 (V ≈ +169 646 mm³)
 create_sketch {"plane": "Front"}
-draw_circle {"x": 0, "y": 0, "radius": 60, "unit": "mm"}
+sketch_draw {"shape": "circle", "x": 0, "y": 0, "radius": 60, "unit": "mm"}
 extrude_sketch {"depth": 15, "unit": "mm"}
 
 // 3. Boss on the flange face: Ø70 x 40 (V ≈ +153 938 mm³)
 create_sketch {"face_point": [0, 0, 15], "unit": "mm"}
-draw_circle {"x": 0, "y": 0, "radius": 35, "unit": "mm"}
+sketch_draw {"shape": "circle", "x": 0, "y": 0, "radius": 35, "unit": "mm"}
 extrude_sketch {"depth": 40, "unit": "mm"}
 
 // 4. Bore Ø50 through all (V ≈ -107 992 mm³)
 create_sketch {"face_point": [0, 0, 55], "unit": "mm"}
-draw_circle {"x": 0, "y": 0, "radius": 25, "unit": "mm"}
+sketch_draw {"shape": "circle", "x": 0, "y": 0, "radius": 25, "unit": "mm"}
 cut_extrude {"depth": 55, "through_all": true, "unit": "mm"}
 
 // 5. One M6 counterbore on the flange face at PCD 90: pick the point first, then the Hole Wizard

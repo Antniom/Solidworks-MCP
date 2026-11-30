@@ -65,16 +65,20 @@ wrong way, shows up here first.
 - `create_sketch {"plane": "Front"}` for a standard plane. `create_sketch {"face_point": [0, 0, 15]}`
   sketches on the planar face that contains the point. Anchor secondary features to faces of the existing
   body; don't build floating sketches at guessed coordinates.
+- **Drawing:** one tool, `sketch_draw`, with `shape` = `line`, `circle`, `rectangle`, `arc`, `polygon`,
+  `profile` or `text`; only that shape's arguments are accepted, and a missing one is named in the error.
+  `sketch_draw {"shape": "circle", "x": 0, "y": 0, "radius": 10}`,
+  `sketch_draw {"shape": "rectangle", "x1": -50, "y1": -25, "x2": 50, "y2": 25}`.
 - **Sketch-local vs world coordinates.** `x`/`y` arguments are sketch-local, and sketch axes often differ
   from world axes. On the Top plane, sketch y is world −Z; on a face whose normal is −Z, sketch x is world −X.
   When the part lives in a global coordinate system, pass world points instead:
-  `corner1`/`corner2` (rectangle), `center` (circle, polygon), `start`/`end` (line),
-  `start`/`mid`/`end` (3-point arc), `world_points` (closed profile). A world point must lie on the sketch
+  `corner1`/`corner2` (rectangle), `center` (circle, arc, polygon), `start`/`end` (line),
+  `start`/`mid`/`end` (3-point arc), `world_points` (profile). A world point must lie on the sketch
   plane within 0.01 mm, otherwise the call fails and names the plane position. Each draw result reports where
   the entity landed in world coordinates.
-- `draw_polygon`: `radius` is the circumradius (centre to corner) by default. With `"flats": true` it is the
+- Polygon: `radius` is the circumradius (centre to corner) by default. With `"flats": true` it is the
   inscribed radius, so a hexagon with across-flats `s` is `radius = s/2`.
-- `draw_closed_profile {"points": [[x, y], ...]}` handles straight-edged outlines only. Arcs need `draw_arc`.
+- `profile` (`"points": [[x, y], ...]`) handles straight-edged outlines only. Arcs need `"shape": "arc"`.
 - Use true circles and arcs, never chains of short lines. Faceted profiles can't be found by
   `surface_type: "cylinder"` selection, break fillets and Hole Wizard placement, and machine badly.
 - **Sketches are fully defined automatically.** When `close_sketch`, `extrude_sketch`, `cut_extrude`,
@@ -87,10 +91,10 @@ wrong way, shows up here first.
   - **Design intent:** the automatic scheme is generic (often baseline dimensions from a corner). When sizes
     matter to the user (overall width, hole spacing, distance from an edge), add those first, before ending
     the sketch; Fully Define keeps them and only fills the gaps:
-    `add_sketch_dimension {"kind": "horizontal", "entities": [{"segment": [50, 0]}], "value": 100}`,
-    `add_sketch_relation {"relation": "coincident", "entities": [{"point": [0, 0]}, {"origin": true}]}`.
+    `sketch_constrain {"action": "dimension", "kind": "horizontal", "entities": [{"segment": [50, 0]}], "value": 100}`,
+    `sketch_constrain {"action": "relation", "relation": "coincident", "entities": [{"point": [0, 0]}, {"origin": true}]}`.
     Entities are picked by sketch x/y: `point` = an end point or centre, `segment` = the line/arc/circle
-    through that spot. `fully_define_sketch {}` runs the same step on demand.
+    through that spot. `sketch_constrain {"action": "fully_define"}` runs the same step on demand.
   - `create_sketch {"constrain": false}` leaves one sketch as drawn (under-defined), for example a
     throw-away construction sketch. The user can turn the automatic step off with the environment variable
     `SW_MCP_AUTO_CONSTRAIN=0`.

@@ -7,8 +7,8 @@
    - The studio is an MCP App: clients that support MCP Apps show it inline. Where it does not appear, make the requested changes with `set_dimension` instead.
 
 2. **Analytic Primitives Only (Zero Point-by-Point Approximations)**:
-   - Never approximate circular arcs, fillets, cylindrical surfaces, or rounds by emitting discrete piecewise line segments (`draw_line` in a loop) or dense point coordinate tables.
-   - Always use native mathematical primitives: `draw_circle`, `draw_arc`, and edge blends (`fillet_edges`, `chamfer_edges`).
+   - Never approximate circular arcs, fillets, cylindrical surfaces, or rounds by emitting discrete piecewise line segments (`sketch_draw` lines in a loop) or dense point coordinate tables.
+   - Always use native mathematical primitives: `sketch_draw` circles and arcs, and edge blends (`fillet_edges`, `chamfer_edges`).
 
 3. **Canonical Feature Decomposition**:
    - Never attempt a single monolithic sketch containing all outer contours, holes, ribs, and chamfers.

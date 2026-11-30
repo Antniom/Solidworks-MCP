@@ -131,8 +131,8 @@ def test_text_and_extrude_parameters():
     assert "reverse_dir" in extrude_props
     assert extrude_props["reverse_dir"]["type"] == "boolean"
     
-    assert "draw_text" in tools
-    text_props = tools["draw_text"].input_schema["properties"]
+    assert "sketch_draw" in tools
+    text_props = tools["sketch_draw"].input_schema["properties"]
     assert "angle" in text_props
-    assert "center" in text_props
+    assert "centered" in text_props
 

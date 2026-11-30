@@ -372,7 +372,7 @@ class SketchConstraintOperations:
             if after != "fully_defined":
                 return self._result(False, f"Sketch is still {after.replace('_', ' ')} after Fully Define "
                                            f"(result code {ret}). Add the missing relations/dimensions with "
-                                           "add_sketch_relation / add_sketch_dimension.", SwErrors.swSketchError, data)
+                                           "sketch_constrain (action relation / dimension).", SwErrors.swSketchError, data)
             return self._result(True, f"Sketch fully defined: {len(dims)} dimension(s), editable with set_dimension",
                                 SwErrors.swSuccess, data)
         except Exception as e:

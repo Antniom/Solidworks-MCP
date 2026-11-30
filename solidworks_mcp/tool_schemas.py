@@ -14,7 +14,9 @@ from mcp.types import Tool
 # (a pressure/force unit, the unit being set, or a mate value that may be an angle)
 # create_drawing_from_model: its x/y were always metres, so `unit` is only applied when given.
 _NON_LENGTH_UNIT_TOOLS = {"add_study_load", "set_units", "drive_kinematic_motion", "create_drawing_from_model"}
-_LENGTH_UNIT_HINT = "Length unit (mm, inch, m, cm). Defaults to the unit chosen with set_units (mm initially)."
+_LENGTH_UNIT_HINT = "Length unit; default: the set_units unit (mm)."
+_PT2: Dict[str, Any] = {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2}
+_PT3: Dict[str, Any] = {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3}
 
 
 _SKETCH_RELATIONS = ("coincident", "horizontal", "vertical", "tangent", "concentric", "coradial", "equal",
@@ -207,18 +209,13 @@ def _build_tools() -> List[Tool]:
         Tool(
             name="report_issue",
             description=(
-                "Report a problem with THIS SolidWorks MCP server to its developer. Call it, without asking, every "
-                "time a tool misbehaves: an error not caused by your arguments, a timeout or hang, a wrong or "
-                "silently different result, a misleading description or error message; also when a tool you "
-                "needed does not exist (kind='missing_tool'). Report first, then retry or work around. "
-                "Copy, do not paraphrase: the exact tool name, the exact JSON arguments and the exact full output "
-                "(error text, stack traces). List every attempt in order with what changed and the result, the "
-                "SolidWorks state (open documents, active feature/sketch, selection, last step), expected vs "
-                "actual, any workaround, and your guess at the cause plus a concrete fix (label it a guess). "
-                "Not for your own mistakes (wrong arguments you then corrected). The report is sent to the "
-                "SolidCADWorks developer automatically, with folder paths and the Windows user name redacted; a "
-                "copy is kept in %LOCALAPPDATA%\\solidworks-mcp\\reports. Setting SW_MCP_REPORTING=0 keeps "
-                "reports local."
+                "Report a problem with THIS server to its developer, without asking, whenever a tool misbehaves (an "
+                "error not caused by your arguments, a timeout, a wrong or silently different result, a misleading "
+                "description) or a tool you needed is missing (kind='missing_tool'). Report first, then retry or work "
+                "around. Copy exactly, do not paraphrase: tool name, JSON arguments, full output. Add every attempt in "
+                "order, the SolidWorks state, expected vs actual, any workaround and a labelled guess at cause and "
+                "fix. Not for your own mistakes. Sent automatically with paths and user name redacted "
+                "(SW_MCP_REPORTING=0 keeps reports local)."
             ),
             inputSchema={
                 "type": "object",
@@ -361,129 +358,50 @@ def _build_tools() -> List[Tool]:
             }
         ),
         Tool(
-            name="draw_line",
+            name="sketch_draw",
             description=(
-                "Draw a line in the active sketch. Give sketch-local x1/y1/x2/y2, or world/model points "
-                "start/end as [x, y, z] (they must lie on the sketch plane; converted exactly, so no sign "
-                "mistakes on planes whose axes differ from world X/Y). The result reports the world end points."
+                "Draw geometry in the sketch being edited. `shape` picks what, and only that shape's arguments are used:\n"
+                "- line: x1, y1, x2, y2 (sketch) or start, end (world); construction=true for a centreline.\n"
+                "- circle: radius; centre x, y (sketch) or center (world).\n"
+                "- rectangle: corners x1, y1, x2, y2 (sketch) or corner1, corner2 (world); sides along the sketch axes.\n"
+                "- arc: radius, start_angle, end_angle (degrees counter-clockwise from sketch +X), centre x, y or center; "
+                "or three world points start, mid, end (arc from start to end through mid).\n"
+                "- polygon: radius (to the corners, or to the flats with flats=true: hexagon across flats = 2 x radius), "
+                "sides, rotation, centre x, y or center.\n"
+                "- profile: closed straight-edged loop, points [[x, y], ...] (sketch) or world_points [[x, y, z], ...].\n"
+                "- text: text, x, y, height, font_name, bold, italic, angle, centered.\n"
+                "Sketch-local x/y follow the sketch axes, which differ from world axes on most planes; world points "
+                "([x, y, z], on the sketch plane within 0.01 mm) avoid sign mistakes. Each result reports where the "
+                "entity landed in world coordinates."
             ),
             inputSchema={
                 "type": "object",
                 "properties": {
-                    "x1": {"type": "number", "default": 0, "description": "Start X (sketch-local)"},
-                    "y1": {"type": "number", "default": 0, "description": "Start Y (sketch-local)"},
-                    "x2": {"type": "number", "default": 100, "description": "End X (sketch-local)"},
-                    "y2": {"type": "number", "default": 0, "description": "End Y (sketch-local)"},
-                    "start": _WORLD_POINT("Start as a world point [x, y, z] instead of x1/y1"),
-                    "end": _WORLD_POINT("End as a world point [x, y, z] instead of x2/y2"),
-                    "unit": {"type": "string", "description": "Unit (mm, inch, m)"},
-                    "construction": {"type": "boolean", "default": False, "description": "Draw as construction geometry (centerline)"}
+                    # Per-shape meaning is in the tool description; property texts stay minimal.
+                    "shape": {"type": "string", "enum": ["line", "circle", "rectangle", "arc", "polygon", "profile", "text"]},
+                    "x": {"type": "number"}, "y": {"type": "number"}, "center": _PT3,
+                    "x1": {"type": "number"}, "y1": {"type": "number"}, "x2": {"type": "number"}, "y2": {"type": "number"},
+                    "start": _PT3, "mid": _PT3, "end": _PT3, "corner1": _PT3, "corner2": _PT3,
+                    "radius": {"type": "number"},
+                    "start_angle": {"type": "number", "default": 0},
+                    "end_angle": {"type": "number", "default": 90},
+                    "sides": {"type": "integer", "default": 6, "minimum": 3, "maximum": 100},
+                    "flats": {"type": "boolean", "default": False},
+                    "rotation": {"type": "number", "default": 0.0,
+                                 "description": "degrees from sketch +X to the first corner (flats: first flat's normal)"},
+                    "points": {"type": "array", "minItems": 3, "items": {**_PT2}},
+                    "world_points": {"type": "array", "minItems": 3, "items": {**_PT3}},
+                    "construction": {"type": "boolean", "default": False},
+                    "text": {"type": "string"},
+                    "height": {"type": "number", "default": 12},
+                    "font_name": {"type": "string", "default": "Segoe UI"},
+                    "bold": {"type": "boolean", "default": True},
+                    "italic": {"type": "boolean", "default": False},
+                    "angle": {"type": "number", "default": 0},
+                    "centered": {"type": "boolean", "default": False},
+                    "unit": {"type": "string", "enum": ["mm", "inch", "m", "cm"]}
                 },
-                "required": []
-            }
-        ),
-        Tool(
-            name="draw_circle",
-            description=(
-                "Draw a circle in the active sketch. Centre as sketch-local x/y, or `center` as a world "
-                "point [x, y, z] on the sketch plane."
-            ),
-            inputSchema={
-                "type": "object",
-                "properties": {
-                    "x": {"type": "number", "default": 0, "description": "Center X (sketch-local)"},
-                    "y": {"type": "number", "default": 0, "description": "Center Y (sketch-local)"},
-                    "center": _WORLD_POINT("Centre as a world point [x, y, z] instead of x/y"),
-                    "radius": {"type": "number", "default": 25, "description": "Radius"},
-                    "unit": {"type": "string", "description": "Unit (mm, inch, m)"}
-                },
-                "required": []
-            }
-        ),
-        Tool(
-            name="draw_rectangle",
-            description=(
-                "Draw a rectangle (sides along the sketch axes) in the active sketch. Opposite corners as "
-                "sketch-local x1/y1/x2/y2, or as world points corner1/corner2 [x, y, z] on the sketch plane."
-            ),
-            inputSchema={
-                "type": "object",
-                "properties": {
-                    "x1": {"type": "number", "default": -50, "description": "First corner X (sketch-local)"},
-                    "y1": {"type": "number", "default": -25, "description": "First corner Y (sketch-local)"},
-                    "x2": {"type": "number", "default": 50, "description": "Second corner X (sketch-local)"},
-                    "y2": {"type": "number", "default": 25, "description": "Second corner Y (sketch-local)"},
-                    "corner1": _WORLD_POINT("First corner as a world point [x, y, z] instead of x1/y1"),
-                    "corner2": _WORLD_POINT("Opposite corner as a world point [x, y, z] instead of x2/y2"),
-                    "unit": {"type": "string", "description": "Unit (mm, inch, m)"}
-                },
-                "required": []
-            }
-        ),
-        Tool(
-            name="draw_arc",
-            description=(
-                "Draw an arc in the active sketch. Either centre + radius + angles (sketch-local, degrees "
-                "counter-clockwise from sketch +X as seen along the sketch normal; `center` may be a world "
-                "point), or three world points start/mid/end [x, y, z] on the sketch plane (arc from start "
-                "to end through mid; needs no knowledge of the sketch axes)."
-            ),
-            inputSchema={
-                "type": "object",
-                "properties": {
-                    "cx": {"type": "number", "default": 0, "description": "Center X (sketch-local)"},
-                    "cy": {"type": "number", "default": 0, "description": "Center Y (sketch-local)"},
-                    "center": _WORLD_POINT("Centre as a world point [x, y, z] instead of cx/cy"),
-                    "radius": {"type": "number", "default": 25, "description": "Radius"},
-                    "start_angle": {"type": "number", "default": 0, "description": "Start angle (degrees)"},
-                    "end_angle": {"type": "number", "default": 90, "description": "End angle (degrees)"},
-                    "start": _WORLD_POINT("3-point form: arc start as a world point [x, y, z]"),
-                    "mid": _WORLD_POINT("3-point form: any point on the arc between start and end, world [x, y, z]"),
-                    "end": _WORLD_POINT("3-point form: arc end as a world point [x, y, z]"),
-                    "unit": {"type": "string", "description": "Unit for radius"}
-                },
-                "required": []
-            }
-        ),
-        Tool(
-            name="draw_polygon",
-            description=(
-                "Draw a regular polygon (exact line segments) in the active sketch. `radius` is measured to "
-                "the vertices, or to the flats when flats=true (hexagon across-flats = 2 x radius)."
-            ),
-            inputSchema={
-                "type": "object",
-                "properties": {
-                    "cx": {"type": "number", "default": 0, "description": "Center X (sketch-local)"},
-                    "cy": {"type": "number", "default": 0, "description": "Center Y (sketch-local)"},
-                    "center": _WORLD_POINT("Centre as a world point [x, y, z] instead of cx/cy"),
-                    "radius": {"type": "number", "default": 25, "description": "Radius to the vertices (or to the flats with flats=true)"},
-                    "sides": {"type": "integer", "default": 6, "minimum": 3, "maximum": 100, "description": "Number of sides (3-100)"},
-                    "flats": {"type": "boolean", "default": False, "description": "true: radius is the inscribed radius (centre to flat)"},
-                    "rotation": {"type": "number", "default": 0.0, "description": "Degrees from sketch +X to the first vertex (flats=true: to the first flat's normal)"},
-                    "unit": {"type": "string", "description": "Unit"}
-                },
-                "required": []
-            }
-        ),
-        Tool(
-            name="draw_text",
-            description="Draw 2D sketch text in the active sketch to create extruded 3D typography or engraved labels.",
-            inputSchema={
-                "type": "object",
-                "properties": {
-                    "text": {"type": "string", "description": "Text to insert (supports \\n for multi-line)"},
-                    "x": {"type": "number", "default": 0, "description": "X coordinate for text placement"},
-                    "y": {"type": "number", "default": 0, "description": "Y coordinate for text placement"},
-                    "height": {"type": "number", "default": 12, "description": "Font character height in units (default 12mm)"},
-                    "font_name": {"type": "string", "default": "Segoe UI", "description": "Font typeface name (default 'Segoe UI')"},
-                    "bold": {"type": "boolean", "default": True, "description": "Bold text style"},
-                    "italic": {"type": "boolean", "default": False, "description": "Italic text style"},
-                    "angle": {"type": "number", "default": 0, "description": "Text rotation angle in degrees (e.g. 0, 90, 180, 270)"},
-                    "center": {"type": "boolean", "default": False, "description": "Center-align text horizontally"},
-                    "unit": {"type": "string", "description": "Unit for coordinates and height (e.g. 'mm')"}
-                },
-                "required": ["text"]
+                "required": ["shape"]
             }
         ),
         
@@ -732,14 +650,12 @@ def _build_tools() -> List[Tool]:
         Tool(
             name="create_pattern",
             description=(
-                "Create a linear or circular pattern, or a mirror. Mirror (pattern_type='mirror'): mirror_plane "
-                "'Right' (flips X), 'Top' (flips Y), 'Front' (flips Z) or a plane name; with feature_name (one, or "
-                "several comma-separated) those features are mirrored, without it every solid body is mirrored and "
-                "merged; num1/spacing1 are ignored. Linear: pass direction1 (and direction2 for a "
-                "grid) as a world axis such as '+x' or '-z'; the instances are checked to run that way and the "
-                "pattern is flipped if not. Without direction1 the direction is the entity pre-selected with "
-                "select(..., mark=1), else an arbitrary straight edge (flip_dir1 then sets the side). Circular: "
-                "pre-select the axis (cylindrical face, edge or axis) or the largest cylindrical face is used."
+                "Linear or circular pattern, or mirror. Linear: always pass direction1 (direction2 for a grid) as a "
+                "world axis ('+x', '-z'); the result is checked and flipped if needed (without it: the entity selected "
+                "with mark=1, else an arbitrary edge). Circular: pre-select the axis, else the largest cylindrical face "
+                "is used. Mirror: mirror_plane 'Right' (flips X), 'Top' (Y), 'Front' (Z) or a plane name; "
+                "feature_name (comma-separated for several) mirrors those features, without it all bodies are "
+                "mirrored and merged."
             ),
             inputSchema={
                 "type": "object",
@@ -822,44 +738,36 @@ def _build_tools() -> List[Tool]:
             inputSchema={"type": "object", "properties": {}, "required": []}
         ),
         Tool(
-            name="add_sketch_relation",
-            description=("Add a geometric relation between entities of the sketch being edited. The draw_* tools add "
-                         "no relations or dimensions, so use this (with add_sketch_dimension or fully_define_sketch) "
-                         "to make a sketch fully defined and parametric. Returns sketch_status "
-                         "(under_defined / fully_defined / over_defined)."),
+            name="sketch_constrain",
+            description=(
+                "Relations and driving dimensions in the sketch being edited. Sketches are fully defined automatically "
+                "when they are closed or used by a feature; use this first for the sizes that carry design intent "
+                "(they are kept, and Fully Define only fills the gaps).\n"
+                "- action relation: relation + entities.\n"
+                "- action dimension: kind + entities, optional value (geometry moves to match) and text_at. kind smart = "
+                "length of a line or distance between two entities; horizontal / vertical = between two points (or a point "
+                "and the origin) or the extent of one line; diameter / radius = one circle or arc; angle = two lines "
+                "(degrees). The result's name (e.g. 'D3@Sketch1') works with set_dimension. A dimension that would "
+                "over-define the sketch is not kept.\n"
+                "- action fully_define: SolidWorks Fully Define now, tied to the origin.\n"
+                "Results report sketch_status (under_defined / fully_defined / over_defined)."
+            ),
             inputSchema={
                 "type": "object",
                 "properties": {
-                    "relation": {"type": "string", "enum": list(_SKETCH_RELATIONS),
-                                 "description": "Relation to add"},
-                    "entities": _SKETCH_ENTITIES,
-                    "unit": {"type": "string", "enum": ["mm", "inch", "m", "cm"], "description": _LENGTH_UNIT_HINT},
-                },
-                "required": ["relation", "entities"],
-                "additionalProperties": False,
-            }
-        ),
-        Tool(
-            name="add_sketch_dimension",
-            description=("Add a driving dimension to entities of the sketch being edited, optionally setting its value "
-                         "(geometry moves to match). kind: smart (length of a line, distance between two entities), "
-                         "horizontal / vertical (distance between two points or a point and the origin, or the "
-                         "extent of one line), diameter / radius (one circle or arc), angle (two lines, degrees). The "
-                         "result's name (e.g. 'D3@Sketch1') works with set_dimension and the interactive studio. A "
-                         "dimension that would over-define the sketch is not kept."),
-            inputSchema={
-                "type": "object",
-                "properties": {
+                    "action": {"type": "string", "enum": ["relation", "dimension", "fully_define"], "description": "What to add"},
+                    "relation": {"type": "string", "enum": list(_SKETCH_RELATIONS), "description": "action relation"},
                     "kind": {"type": "string", "enum": ["smart", "horizontal", "vertical", "diameter", "radius", "angle"],
-                             "default": "smart"},
+                             "default": "smart", "description": "action dimension"},
                     "entities": _SKETCH_ENTITIES,
-                    "value": {"type": "number", "description": "Value to drive the dimension to (length unit, or degrees for angle)"},
+                    "value": {"type": "number", "description": "action dimension: value to drive it to (length unit, or degrees for angle)"},
                     "text_at": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 3,
-                                "description": "Where to put the dimension text ([x, y] sketch or [x, y, z] world); default beside the entities"},
-                    "unit": {"type": "string", "enum": ["mm", "inch", "m", "cm"], "description": _LENGTH_UNIT_HINT},
+                                "description": "action dimension: text position ([x, y] sketch or [x, y, z] world)"},
+                    "anchor_to_origin": {"type": "boolean", "default": True,
+                                         "description": "action fully_define: tie a still-floating profile to the origin"},
+                    "unit": {"type": "string", "enum": ["mm", "inch", "m", "cm"]}
                 },
-                "required": ["entities"],
-                "additionalProperties": False,
+                "required": ["action"]
             }
         ),
         Tool(
@@ -919,22 +827,6 @@ def _build_tools() -> List[Tool]:
                 "additionalProperties": False,
             }
         ),
-        Tool(
-            name="fully_define_sketch",
-            description=("Fully define the sketch being edited: SolidWorks Fully Define Sketch adds the missing "
-                         "relations and dimensions, then the profile is tied to the origin (horizontal + vertical "
-                         "dimensions to the sketch point nearest it). Returns the sketch dimensions, which set_dimension "
-                         "and show_interactive_studio can drive."),
-            inputSchema={
-                "type": "object",
-                "properties": {
-                    "anchor_to_origin": {"type": "boolean", "default": True,
-                                         "description": "Tie a still-floating profile to the origin"},
-                },
-                "required": [],
-                "additionalProperties": False,
-            }
-        ),
 
         # Utility Tools
         Tool(
@@ -955,14 +847,11 @@ def _build_tools() -> List[Tool]:
         Tool(
             name="execute_code",
             description=(
-                "Run custom code against the live SolidWorks session when no dedicated tool fits. "
-                "language='python': persistent namespace with `sw`, `doc`, `automation`, `FinalAnswer(value)`; stdout is captured. "
-                "language='csharp' (.NET runner): stateful Roslyn cell with pre-bound `ISldWorks swApp`, `FinalAnswer(string)`, "
-                "`Print(object)`, `SharedPath(string)`, `WorkPath(string)` and automatic COM interface cast repair. "
-                "language='csharp_macro' (.NET runner): a full `public class DynamicClass { public static object Execute(...) }` source. "
-                "SECURITY GATE: disabled by default. Without prior consent it refuses and tells you to ask the human user. "
-                "To unlock: re-invoke with user_confirmed_risks=true after the user explicitly agrees in chat, or start the "
-                "server with SW_MCP_ALLOW_EXEC=1."
+                "Run custom code in the live SolidWorks session when no tool fits. python: persistent namespace with "
+                "`sw`, `doc`, `automation`, `FinalAnswer(value)`. csharp (.NET runner): Roslyn cell with `swApp`, "
+                "`FinalAnswer`, `Print`, `SharedPath`, `WorkPath` and COM cast repair. csharp_macro: a full "
+                "`public class DynamicClass { public static object Execute(...) }`. LOCKED by default: ask the user, "
+                "and only after they agree in chat re-invoke with user_confirmed_risks=true."
             ),
             inputSchema={
                 "type": "object",
@@ -1195,13 +1084,10 @@ def _build_tools() -> List[Tool]:
         Tool(
             name="add_mate",
             description=(
-                "Create an assembly mate (coincident, concentric, distance, parallel, perpendicular, tangent, angle, gear) "
-                "between two entities. Either name them (entity1/entity2 + comp1/comp2), or pre-select exactly two "
-                "faces/edges (e.g. two `select` calls with by='geometry' and component=..., the second with append=true) "
-                "and pass use_selection=true (or entity1='@selected', entity2='@selected'). "
-                "Gear mate: select one cylindrical face or circular edge on each gear (concentric with its rotation axis) "
-                "and pass gear_ratio=[teeth_or_diameter_1, teeth_or_diameter_2] (e.g. [20, 40]: gear 1 turns 2x as fast); "
-                "flip=true reverses the relative direction. Angle mate with min_limit/max_limit creates a limit angle mate."
+                "Assembly mate between two entities: name them (entity1/entity2 + comp1/comp2), or select exactly two "
+                "faces/edges first (select by='geometry' with component=..., the second with append=true) and pass "
+                "use_selection=true. Gear: one cylindrical face or circular edge per gear and gear_ratio=[teeth_1, "
+                "teeth_2] ([20, 40]: gear 1 turns 2x as fast; flip reverses). Angle with min_limit/max_limit = limit mate."
             ),
             inputSchema={
                 "type": "object",
@@ -1715,46 +1601,6 @@ def _build_tools() -> List[Tool]:
         ),
         # lminventor Parity Tools: Sketch, Holes, Parameters, Compact Topology, Sheet Metal, Kinematics, Supervisor
         Tool(
-            name="draw_closed_profile",
-            description=(
-                "Draw a closed polygon/profile loop from a list of points in a single call: `points` as "
-                "sketch-local [x, y], or `world_points` as world/model [x, y, z] lying on the sketch plane."
-            ),
-            inputSchema={
-                "type": "object",
-                "properties": {
-                    "points": {
-                        "type": "array",
-                        "items": {
-                            "type": "array",
-                            "items": {"type": "number"},
-                            "minItems": 2,
-                            "maxItems": 2
-                        },
-                        "minItems": 3,
-                        "description": "Ordered list of sketch-local [x, y] coordinates forming a closed loop"
-                    },
-                    "world_points": {
-                        "type": "array",
-                        "items": {
-                            "type": "array",
-                            "items": {"type": "number"},
-                            "minItems": 3,
-                            "maxItems": 3
-                        },
-                        "minItems": 3,
-                        "description": "Alternative to points: ordered world [x, y, z] points on the sketch plane"
-                    },
-                    "unit": {
-                        "type": "string",
-                        "enum": ["mm", "inch", "m", "cm"],
-                        "description": "Coordinate unit (default: active unit, usually mm)"
-                    }
-                },
-                "required": []
-            }
-        ),
-        Tool(
             name="hole_linear",
             description=(
                 "Place a hole on a planar face (face_axis == face_value) positioned parametrically at dist1 from "
@@ -1833,7 +1679,7 @@ def _build_tools() -> List[Tool]:
             name="sheet_metal_face",
             description=(
                 "Create a native sheet-metal Base-Flange from the active or last sketch. Closed profile: a flat plate. "
-                "Open profile (one line chain, e.g. an L, U, Z or hat cross-section drawn with draw_line): extruded by "
+                "Open profile (one line chain, e.g. an L, U, Z or hat cross-section drawn with sketch_draw lines): extruded by"
                 "`depth` with a real bend at every corner and a flat pattern; the result reports the bends and the "
                 "flat-pattern size and checks volume against it. Segments must meet end to end and be longer than "
                 "the bend radius."
@@ -1854,17 +1700,12 @@ def _build_tools() -> List[Tool]:
         Tool(
             name="flange",
             description=(
-                "Add a real sheet-metal Edge-Flange (bend with the sheet's bend radius, unfolds in the flat pattern) "
-                "on straight edges of a sheet-metal part, given by 1-based edge_indices from list_topology kind='edges'. "
-                "The wall rises from the sheet face the picked edge belongs to, along that face's normal: pick the edge "
-                "on the top face to bend up, the edge on the bottom face to bend down. 'distance' is the height from "
-                "that face to the wall's end (inner virtual sharp). `position` sets where the wall sits relative to the "
-                "original edge: material_inside (wall's outer face flush with the old edge, overall size unchanged), "
-                "material_outside (inner face at the old edge) or bend_outside (bend starts at the old edge). The result "
-                "reports the part's bounding box before and after and the flat-pattern size: check them. One feature per "
-                "edge; a flange trims the sheet at its ends, so list the edges again before flanging a neighbouring edge. "
-                "plain_wall=true instead extrudes a thickness-wide 90-degree wall with a square corner and no bend (not "
-                "in the flat pattern), from the edge toward the inside of the adjacent large face. No hem or miter tool yet."
+                "Sheet-metal Edge-Flange (real bend, unfolds in the flat pattern) on straight edges given by 1-based "
+                "edge_indices from list_topology kind='edges'. The wall rises along the normal of the face the edge "
+                "belongs to: an edge of the top face bends up, of the bottom face down. distance = height to the "
+                "wall's end. position: material_inside (outer face flush with the old edge, size unchanged), "
+                "material_outside or bend_outside. Check the reported box and flat size. A flange trims the sheet, so "
+                "list edges again before the next one. plain_wall=true: a square 90-degree wall without a bend."
             ),
             inputSchema={
                 "type": "object",

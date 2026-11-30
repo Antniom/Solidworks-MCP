@@ -183,6 +183,17 @@ _MERGED_TOOLS: Dict[str, str] = {
     "set_parameter": 'manage_parameters {"action": "set", ...}',
     "sw_modify_feature_parameter_by_path": "modify_feature_by_path",
     "sw_find_related_files": "find_related_files",
+    "draw_line": 'sketch_draw {"shape": "line", "x1": ..., "y1": ..., "x2": ..., "y2": ...} (or "start"/"end" world points)',
+    "draw_circle": 'sketch_draw {"shape": "circle", "x": ..., "y": ..., "radius": ...} (or "center" world point)',
+    "draw_rectangle": 'sketch_draw {"shape": "rectangle", "x1": ..., "y1": ..., "x2": ..., "y2": ...} (or "corner1"/"corner2")',
+    "draw_arc": 'sketch_draw {"shape": "arc", "x": ..., "y": ..., "radius": ..., "start_angle": ..., "end_angle": ...} '
+                '(centre is x/y, not cx/cy; or "start"/"mid"/"end" world points)',
+    "draw_polygon": 'sketch_draw {"shape": "polygon", "x": ..., "y": ..., "radius": ..., "sides": ...} (centre is x/y, not cx/cy)',
+    "draw_closed_profile": 'sketch_draw {"shape": "profile", "points": [[x, y], ...]} (or "world_points")',
+    "draw_text": 'sketch_draw {"shape": "text", "text": ..., "x": ..., "y": ..., "height": ...} ("center" is now "centered")',
+    "add_sketch_relation": 'sketch_constrain {"action": "relation", "relation": ..., "entities": [...]}',
+    "add_sketch_dimension": 'sketch_constrain {"action": "dimension", "kind": ..., "entities": [...], "value": ...}',
+    "fully_define_sketch": 'sketch_constrain {"action": "fully_define"}',
 }
 
 
@@ -371,10 +382,53 @@ def _world_draw(build: Callable[[dict, Callable[[str], Optional[Tuple[float, flo
     return handler
 
 
+# sketch_draw: which arguments each shape needs (any one group of an alternative) and which it takes.
+_SHAPE_ARGS: Dict[str, Tuple[List[List[str]], set]] = {
+    "line": ([["x1", "y1", "x2", "y2"], ["start", "end"]],
+             {"x1", "y1", "x2", "y2", "start", "end", "construction"}),
+    "circle": ([["radius"]], {"x", "y", "center", "radius"}),
+    "rectangle": ([["x1", "y1", "x2", "y2"], ["corner1", "corner2"]], {"x1", "y1", "x2", "y2", "corner1", "corner2"}),
+    "arc": ([["radius"], ["start", "mid", "end"]],
+            {"x", "y", "center", "radius", "start_angle", "end_angle", "start", "mid", "end"}),
+    "polygon": ([["radius"]], {"x", "y", "center", "radius", "sides", "flats", "rotation"}),
+    "profile": ([["points"], ["world_points"]], {"points", "world_points"}),
+    "text": ([["text"]], {"text", "x", "y", "height", "font_name", "bold", "italic", "angle", "centered"}),
+}
+
+
+def _sketch_draw(arguments: dict) -> Dict[str, Any]:
+    """One tool for every sketch shape; each shape keeps its own builder and checks."""
+    shape = str(arguments.get("shape") or "")
+    spec = _SHAPE_ARGS.get(shape)
+    if spec is None:
+        return sw_automation._result(False, f"shape must be one of: {', '.join(_SHAPE_ARGS)}", SwErrors.swInvalidInput)
+    needs, takes = spec
+    given = {k for k, v in arguments.items() if v is not None and k not in ("shape", "unit")}
+    if not any(all(k in given for k in group) for group in needs):
+        options = " or ".join("+".join(g) for g in needs)
+        return sw_automation._result(False, f"sketch_draw shape '{shape}' needs {options}.", SwErrors.swInvalidInput)
+    stray = sorted(given - takes)
+    if stray:
+        return sw_automation._result(
+            False, f"sketch_draw shape '{shape}' does not use {', '.join(stray)} (it takes: {', '.join(sorted(takes))}).",
+            SwErrors.swInvalidInput)
+    a = dict(arguments)
+    if shape in ("arc", "polygon"):  # their builders call the centre cx/cy
+        a["cx"], a["cy"] = a.pop("x", 0) or 0, a.pop("y", 0) or 0
+    if shape == "text":
+        return sw_automation.draw_text(
+            text=a.get("text", ""), x=a.get("x", 0.0), y=a.get("y", 0.0), height=a.get("height", 12.0),
+            font_name=a.get("font_name", "Segoe UI"), bold=a.get("bold", True), italic=a.get("italic", False),
+            angle=a.get("angle", 0.0), center=a.get("centered", False), unit=a.get("unit"))
+    build = {"line": _draw_line, "circle": _draw_circle, "rectangle": _draw_rectangle, "arc": _draw_arc,
+             "polygon": _draw_polygon, "profile": _draw_closed_profile}[shape]
+    return _world_draw(build)(a)
+
+
 def _draw_line(a: dict, local) -> Dict[str, Any]:
     s, e = local("start"), local("end")
     if (s is None) != (e is None):
-        raise ValueError("draw_line: give both 'start' and 'end' world points, or neither.")
+        raise ValueError("sketch_draw line: give both 'start' and 'end' world points, or neither.")
     x1, y1 = s if s else (a.get("x1", 0), a.get("y1", 0))
     x2, y2 = e if e else (a.get("x2", 100), a.get("y2", 0))
     return sw_automation.draw_line(x1=x1, y1=y1, x2=x2, y2=y2, unit=a.get("unit"),
@@ -390,7 +444,7 @@ def _draw_circle(a: dict, local) -> Dict[str, Any]:
 def _draw_rectangle(a: dict, local) -> Dict[str, Any]:
     c1, c2 = local("corner1"), local("corner2")
     if (c1 is None) != (c2 is None):
-        raise ValueError("draw_rectangle: give both 'corner1' and 'corner2' world points, or neither.")
+        raise ValueError("sketch_draw rectangle: give both 'corner1' and 'corner2' world points, or neither.")
     x1, y1 = c1 if c1 else (a.get("x1", -50), a.get("y1", -25))
     x2, y2 = c2 if c2 else (a.get("x2", 50), a.get("y2", 25))
     return sw_automation.draw_rectangle(x1=x1, y1=y1, x2=x2, y2=y2, unit=a.get("unit"))
@@ -400,7 +454,7 @@ def _draw_arc(a: dict, local) -> Dict[str, Any]:
     pts = [local(k) for k in ("start", "mid", "end")]
     if any(p is not None for p in pts):
         if any(p is None for p in pts):
-            raise ValueError("draw_arc: the 3-point form needs 'start', 'mid' and 'end' world points.")
+            raise ValueError("sketch_draw arc: the 3-point form needs 'start', 'mid' and 'end' world points.")
         return sw_automation.draw_arc_3pt(start=pts[0], mid=pts[1], end=pts[2], unit=a.get("unit"))
     c = local("center")
     cx, cy = c if c else (a.get("cx", 0), a.get("cy", 0))
@@ -421,7 +475,7 @@ def _draw_closed_profile(a: dict, local) -> Dict[str, Any]:
     wpts = a.get("world_points")
     if wpts:
         if a.get("points"):
-            raise ValueError("draw_closed_profile: give 'points' (sketch x/y) or 'world_points', not both.")
+            raise ValueError("sketch_draw profile: give 'points' (sketch x/y) or 'world_points', not both.")
         pts = [list(sw_automation.world_point_to_sketch(p, a.get("unit"))) for p in wpts]
     else:
         pts = a.get("points", [])
@@ -902,12 +956,7 @@ _TOOL_HANDLERS: Dict[str, Callable[[dict], Dict[str, Any]]] = {
     'restart_solidworks': _auto('restart_solidworks', ('discard_unsaved', False), ('timeout_s', 90.0)),
     'manage_configuration': _auto('manage_configuration', ('action', 'list'), 'name', 'new_name', 'description', 'comment'),
     'manage_custom_properties': _auto('manage_custom_properties', ('action', 'list'), 'name', 'value', ('property_type', 'text'), ('configuration', '')),
-    'draw_line': _world_draw(_draw_line),
-    'draw_circle': _world_draw(_draw_circle),
-    'draw_rectangle': _world_draw(_draw_rectangle),
-    'draw_arc': _world_draw(_draw_arc),
-    'draw_polygon': _world_draw(_draw_polygon),
-    'draw_text': _auto('draw_text', ('text', ''), ('x', 0.0), ('y', 0.0), ('height', 12.0), ('font_name', 'Segoe UI'), ('bold', True), ('italic', False), ('angle', 0.0), ('center', False), 'unit'),
+    'sketch_draw': _sketch_draw,
     'extrude_sketch': _auto('extrude_sketch', ('depth', 10), ('both_directions', False), ('reverse_dir', False), 'unit', ('draft_angle', 0.0), ('draft_outward', False), ('merge', True)),
     'combine_bodies': _auto('combine_bodies', ('operation', 'add'), 'main_body', 'tool_bodies'),
     'cut_extrude': _auto('cut_extrude', ('depth', 10), ('through_all', False), ('both_directions', False), 'unit', 'reverse_dir'),
@@ -928,9 +977,11 @@ _TOOL_HANDLERS: Dict[str, Callable[[dict], Dict[str, Any]]] = {
     'check_interference': _auto('check_interference', ('treat_coincidence_as_interference', False)),
     'list_components': _auto('list_components'),
     'create_drawing_from_model': _auto('create_drawing_from_model', 'model_path', ('view_name', '*Isometric'), ('x', 0.1), ('y', 0.1), 'paper_size', 'unit'),
-    'add_sketch_relation': _auto('add_sketch_relation', ('relation', ''), ('entities', []), 'unit'),
-    'add_sketch_dimension': _auto('add_sketch_dimension', ('kind', 'smart'), ('entities', []), 'value', 'text_at', 'unit'),
-    'fully_define_sketch': _auto('fully_define_sketch', ('anchor_to_origin', True)),
+    'sketch_constrain': _route('action', {
+        'relation': _needs('relation', 'entities')(_auto('add_sketch_relation', ('relation', ''), ('entities', []), 'unit')),
+        'dimension': _needs('entities')(_auto('add_sketch_dimension', ('kind', 'smart'), ('entities', []), 'value', 'text_at', 'unit')),
+        'fully_define': _auto('fully_define_sketch', ('anchor_to_origin', True)),
+    }),
     'create_reference_plane': _auto('create_reference_plane', ('mode', 'offset'), ('references', []), ('distance', 0.0), ('angle', 0.0), ('flip', False), 'name', 'unit'),
     'measure_entities': _auto('measure_entities', 'entities', 'unit'),
     'export_flat_pattern_dxf': _auto('export_flat_pattern_dxf', ('filepath', ''), ('bend_lines', True), ('sketches', False), ('forming_tools', False)),
@@ -950,7 +1001,6 @@ _TOOL_HANDLERS: Dict[str, Callable[[dict], Dict[str, Any]]] = {
     'dismiss_dialog': _auto('dismiss_dialog', 'hwnd', ('action', 'OK'), ('force_close', False)),
     'load_addin': _auto('load_addin', ('name_or_path', 'name', '')),
     'inspect_rebuild_errors': _auto('inspect_rebuild_errors'),
-    'draw_closed_profile': _world_draw(_draw_closed_profile),
     'hole_linear': _auto('hole_linear', ('face_axis', 'z'), ('face_value', 0.0), ('ref1_axis', 'x'), ('ref1_value', 0.0), ('dist1', 5.0), ('ref2_axis', 'y'), ('ref2_value', 0.0), ('dist2', 5.0), ('diameter', 5.5), ('depth', 0.0), ('tapped', False), ('cbore_diameter', 0.0), ('cbore_depth', 0.0)),
     'set_sheet_metal_thickness': _auto('set_sheet_metal_thickness', ('thickness_mm', 1.5), 'bend_radius_mm', ('k_factor', 0.5)),
     'sheet_metal_face': _auto('sheet_metal_face', 'thickness_mm', 'bend_radius_mm', ('reverse_dir', False), 'depth', ('both_directions', False), ('reverse_extrude', False)),

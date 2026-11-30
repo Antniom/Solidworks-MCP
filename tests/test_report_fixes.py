@@ -108,9 +108,9 @@ def test_context_file_found_in_any_subfolder_but_not_a_stray_claude_md(tmp_path,
 
 
 @pytest.mark.parametrize("tool,args", [
-    ("add_sketch_relation", {"relation": "coincident", "entities": [{"point": [0, 0]}, {"origin": True}]}),
-    ("add_sketch_dimension", {"kind": "diameter", "entities": [{"segment": [10, 0]}], "value": 12}),
-    ("fully_define_sketch", {}),
+    ("sketch_constrain", {"action": "relation", "relation": "coincident", "entities": [{"point": [0, 0]}, {"origin": True}]}),
+    ("sketch_constrain", {"action": "dimension", "kind": "diameter", "entities": [{"segment": [10, 0]}], "value": 12}),
+    ("sketch_constrain", {"action": "fully_define"}),
     ("create_reference_plane", {"mode": "angle", "references": [{"plane": "Top"}, {"edge": [50, 0, 0]}], "angle": 30}),
     ("measure_entities", {"entities": [{"face": [0, 1, 2]}, {"feature": "Axis1"}]}),
     ("export_flat_pattern_dxf", {"filepath": "C:/x/flat.dxf"}),
@@ -124,8 +124,10 @@ def test_new_arguments_pass_schema(tool, args):
 
 
 @pytest.mark.parametrize("tool,args", [
-    ("add_sketch_relation", {"relation": "glue", "entities": [{"point": [0, 0]}]}),
-    ("add_sketch_relation", {"relation": "fix", "entities": [{"point": [0, 0], "segment": [1, 1]}]}),
+    ("sketch_constrain", {"action": "relation", "relation": "glue", "entities": [{"point": [0, 0]}]}),
+    ("sketch_constrain", {"action": "relation", "relation": "fix", "entities": [{"point": [0, 0], "segment": [1, 1]}]}),
+    ("sketch_draw", {"shape": "hexagon"}),
+    ("add_sketch_relation", {"relation": "fix", "entities": [{"point": [0, 0]}]}),  # merged: a hint, not a call
     ("create_reference_plane", {"references": [{"face": [0, 1]}]}),
     ("measure_entities", {"entities": [{"plane": "Top"}, {"plane": "Front"}, {"plane": "Right"}]}),
 ])

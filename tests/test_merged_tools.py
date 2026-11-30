@@ -52,6 +52,56 @@ def test_create_sketch_on_plane_or_face_point(automation):
     automation.create_sketch_on_face.assert_called_once_with(x=1, y=2, z=3, unit="inch")
 
 
+def test_sketch_draw_routes_each_shape(automation):
+    call("sketch_draw", shape="line", x1=0, y1=0, x2=10, y2=5, construction=True)
+    automation.draw_line.assert_called_once_with(x1=0, y1=0, x2=10, y2=5, unit="mm", construction=True)
+    call("sketch_draw", shape="circle", x=1, y=2, radius=3)
+    automation.draw_circle.assert_called_once_with(x=1, y=2, radius=3, unit="mm")
+    call("sketch_draw", shape="rectangle", x1=-5, y1=-2, x2=5, y2=2)
+    automation.draw_rectangle.assert_called_once_with(x1=-5, y1=-2, x2=5, y2=2, unit="mm")
+    call("sketch_draw", shape="arc", x=1, y=1, radius=4, start_angle=0, end_angle=180)
+    automation.draw_arc_center.assert_called_once_with(cx=1, cy=1, radius=4, start_angle=0, end_angle=180, unit="mm")
+    call("sketch_draw", shape="polygon", x=0, y=0, radius=6, sides=6, flats=True)
+    automation.draw_polygon.assert_called_once_with(cx=0, cy=0, radius=6, sides=6, unit="mm", rotation=0.0, flats=True)
+    call("sketch_draw", shape="profile", points=[[0, 0], [1, 0], [1, 1]])
+    automation.draw_closed_profile.assert_called_once_with(points=[[0, 0], [1, 0], [1, 1]], unit="mm")
+    call("sketch_draw", shape="text", text="AB", x=1, y=2, height=5, centered=True)
+    kw = automation.draw_text.call_args.kwargs
+    assert kw["text"] == "AB" and kw["height"] == 5 and kw["center"] is True and kw["unit"] == "mm"
+
+
+def test_sketch_draw_names_missing_and_stray_arguments(automation):
+    r = call("sketch_draw", shape="circle", x=0, y=0)
+    assert r["success"] is False and "needs radius" in r["message"]
+    r = call("sketch_draw", shape="line", x1=0, y1=0, x2=1, y2=1, radius=5)
+    assert r["success"] is False and "does not use radius" in r["message"]
+    r = call("sketch_draw", shape="arc", radius=3, start=[0, 0, 0], mid=[1, 1, 0])
+    assert r["success"] is False  # 3-point arc with only two points
+    automation.draw_circle.assert_not_called()
+    automation.draw_line.assert_not_called()
+
+
+def test_sketch_constrain_routes_each_action(automation):
+    ents = [{"point": [0, 0]}, {"origin": True}]
+    call("sketch_constrain", action="relation", relation="coincident", entities=ents)
+    automation.add_sketch_relation.assert_called_once_with(relation="coincident", entities=ents, unit="mm")
+    call("sketch_constrain", action="dimension", kind="diameter", entities=[{"segment": [5, 0]}], value=12)
+    automation.add_sketch_dimension.assert_called_once_with(
+        kind="diameter", entities=[{"segment": [5, 0]}], value=12, text_at=None, unit="mm")
+    call("sketch_constrain", action="fully_define")
+    automation.fully_define_sketch.assert_called_once_with(anchor_to_origin=True)
+    r = call("sketch_constrain", action="relation", entities=ents)
+    assert r["success"] is False and "relation" in r["message"]
+
+
+@pytest.mark.parametrize("old", ["draw_line", "draw_circle", "draw_rectangle", "draw_arc", "draw_polygon",
+                                 "draw_text", "draw_closed_profile", "add_sketch_relation",
+                                 "add_sketch_dimension", "fully_define_sketch"])
+def test_old_sketch_tool_names_point_to_the_merged_tool(old):
+    msg = srv._validate_tool_arguments(old, {})
+    assert msg and ("sketch_draw" in msg or "sketch_constrain" in msg)
+
+
 def test_select_by_name_and_point(automation):
     call("select", by="name", target_type="plane", name="Front Plane")
     automation.select_entity.assert_called_with(

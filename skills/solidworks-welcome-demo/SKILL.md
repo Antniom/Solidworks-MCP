@@ -42,7 +42,7 @@ connect_solidworks {}
 create_document {"type": "part"}
 set_units {"unit": "mm"}
 create_sketch {"plane": "Front"}
-draw_text {"text": "SOLIDWORKS AI", "x": -140, "y": -12.5, "height": 25, "font_name": "Arial", "bold": true, "unit": "mm"}
+sketch_draw {"shape": "text", "text": "SOLIDWORKS AI", "x": -140, "y": -12.5, "height": 25, "font_name": "Arial", "bold": true, "unit": "mm"}
 extrude_sketch {"depth": 10, "unit": "mm"}
 manage_feature {"action": "set_color", "feature_name": "Boss-Extrude1", "color_rgb": [235, 20, 20]}
 capture_viewport {"view_name": "*Isometric"}

@@ -27,7 +27,7 @@ which is consent-gated.
 
 ## Hex geometry
 
-Use `draw_polygon` with `"flats": true` and `radius = s/2` (s = across flats). The first flat then faces
+Use `sketch_draw` with `"shape": "polygon"`, `"flats": true` and `radius = s/2` (s = across flats). The first flat then faces
 +X, so the part measures `s` along X and `2s/√3` (across corners) along Y. Without `flats`, `radius` is the
 corner radius `s/√3`. Passing `s/2` without `flats` gives a hexagon 13 % too small.
 
@@ -92,10 +92,10 @@ Each recipe ends with `verify_model` against the table values. If it fails, fix 
 create_document {"type": "part"}
 set_units {"unit": "mm"}
 create_sketch {"plane": "Front"}
-draw_polygon {"cx": 0, "cy": 0, "radius": 12.0, "sides": 6, "flats": true, "unit": "mm"}
+sketch_draw {"shape": "polygon", "x": 0, "y": 0, "radius": 12.0, "sides": 6, "flats": true, "unit": "mm"}
 extrude_sketch {"depth": 13.0, "unit": "mm"}
 create_sketch {"face_point": [0, 0, 13.0], "unit": "mm"}
-draw_circle {"x": 0, "y": 0, "radius": 7.0, "unit": "mm"}
+sketch_draw {"shape": "circle", "x": 0, "y": 0, "radius": 7.0, "unit": "mm"}
 cut_extrude {"depth": 13.0, "through_all": true, "unit": "mm"}
 verify_model {"expected_dx": 24.0, "expected_dy": 27.71, "expected_dz": 13.0, "tolerance_mm": 0.2}
 ```
@@ -106,10 +106,10 @@ The head sits on z = 0…7.5; the shank goes the other way, z = −50…0.
 create_document {"type": "part"}
 set_units {"unit": "mm"}
 create_sketch {"plane": "Front"}
-draw_polygon {"cx": 0, "cy": 0, "radius": 9.0, "sides": 6, "flats": true, "unit": "mm"}
+sketch_draw {"shape": "polygon", "x": 0, "y": 0, "radius": 9.0, "sides": 6, "flats": true, "unit": "mm"}
 extrude_sketch {"depth": 7.5, "unit": "mm"}
 create_sketch {"plane": "Front"}
-draw_circle {"x": 0, "y": 0, "radius": 6.0, "unit": "mm"}
+sketch_draw {"shape": "circle", "x": 0, "y": 0, "radius": 6.0, "unit": "mm"}
 extrude_sketch {"depth": 50.0, "reverse_dir": true, "unit": "mm"}
 verify_model {"expected_dx": 18.0, "expected_dy": 20.78, "expected_dz": 57.5, "expected_bodies": 1, "tolerance_mm": 0.2}
 ```
@@ -119,10 +119,10 @@ verify_model {"expected_dx": 18.0, "expected_dy": 20.78, "expected_dz": 57.5, "e
 create_document {"type": "part"}
 set_units {"unit": "mm"}
 create_sketch {"plane": "Front"}
-draw_circle {"x": 0, "y": 0, "radius": 15.0, "unit": "mm"}
+sketch_draw {"shape": "circle", "x": 0, "y": 0, "radius": 15.0, "unit": "mm"}
 extrude_sketch {"depth": 3.0, "unit": "mm"}
 create_sketch {"face_point": [0, 0, 3.0], "unit": "mm"}
-draw_circle {"x": 0, "y": 0, "radius": 8.5, "unit": "mm"}
+sketch_draw {"shape": "circle", "x": 0, "y": 0, "radius": 8.5, "unit": "mm"}
 cut_extrude {"depth": 3.0, "through_all": true, "unit": "mm"}
 verify_model {"expected_dx": 30.0, "expected_dy": 30.0, "expected_dz": 3.0, "tolerance_mm": 0.2}
 ```

@@ -109,7 +109,7 @@ def test_all_lminventor_parity_tools_registered():
     """Verify the lminventor/mecAgent parity tools are present in _tool_definitions."""
     names = {t.name for t in _tool_definitions()}
     expected = {
-        "draw_closed_profile",
+        "sketch_draw",
         "hole_linear",
         "manage_parameters",
         "list_topology",
