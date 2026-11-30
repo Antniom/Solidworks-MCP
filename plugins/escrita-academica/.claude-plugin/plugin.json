@@ -1,0 +1,19 @@
+{
+  "name": "escrita-academica",
+  "displayName": "Escrita Académica ULO",
+  "version": "1.0.0",
+  "description": "Academic writing for Universidade de Leiria e Oeste (ESTG) in Portuguese and English: rewrite, review, translate and draft reports and presentations with the ULO templates.",
+  "author": {
+    "name": "António Coelho",
+    "url": "https://github.com/Antniom"
+  },
+  "homepage": "https://github.com/Antniom/Solidworks-MCP",
+  "repository": "https://github.com/Antniom/Solidworks-MCP",
+  "license": "MIT",
+  "keywords": [
+    "academic-writing",
+    "university",
+    "portuguese",
+    "reports"
+  ]
+}

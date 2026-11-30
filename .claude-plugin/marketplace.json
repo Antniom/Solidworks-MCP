@@ -24,6 +24,22 @@
         "engineering",
         "fea"
       ]
+    },
+    {
+      "name": "escrita-academica",
+      "source": "./plugins/escrita-academica",
+      "description": "Academic writing for Universidade de Leiria e Oeste (ESTG) in Portuguese and English: rewrite, review, translate and draft reports and presentations with the ULO templates.",
+      "version": "1.0.0",
+      "author": {
+        "name": "António Coelho"
+      },
+      "license": "MIT",
+      "category": "productivity",
+      "tags": [
+        "writing",
+        "academic",
+        "portuguese"
+      ]
     }
   ]
 }

@@ -69,7 +69,10 @@ def test_claude_manifest_meets_directory_rules():
     assert re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?", data["name"])
     assert data["name"] == "solidcadworks" and data["displayName"] == "SolidCADWorks"
     marketplace = json.loads(Path(".claude-plugin/marketplace.json").read_text(encoding="utf-8"))
-    assert [p["name"] for p in marketplace["plugins"]] == [data["name"]]
+    assert marketplace["plugins"][0]["name"] == data["name"] and marketplace["plugins"][0]["source"] == "./"
+    for entry in marketplace["plugins"][1:]:
+        manifest = Path(entry["source"]) / ".claude-plugin" / "plugin.json"
+        assert json.loads(manifest.read_text(encoding="utf-8"))["name"] == entry["name"], entry["name"]
     for field in ("displayName", "version", "description", "author", "license"):
         assert data.get(field), field
     # Components are found by convention; only the manifest lives in .claude-plugin/.
