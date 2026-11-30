@@ -435,6 +435,13 @@ class AssemblyOperations:
                                 target_comp = c
                                 break
                     if target_comp is not None:
+                        try:
+                            from ..core.selection import standard_plane_name
+                            comp_doc = get_attr_or_call(target_comp, "GetModelDoc2")
+                            if comp_doc is not None:
+                                ent_name = standard_plane_name(comp_doc, ent_name)  # localised SolidWorks
+                        except Exception:
+                            pass
                         feat = target_comp.FeatureByName(ent_name)
                         if feat is not None:
                             return feat.Select2(append, 1)
@@ -451,6 +458,8 @@ class AssemblyOperations:
                     # The assembly's own plane/axis/feature: select the feature object itself.
                     # SelectByID2 with an empty type found nothing for "Top Plane" (MCP-041).
                     try:
+                        from ..core.selection import standard_plane_name
+                        ent_name = standard_plane_name(doc, ent_name)  # localised SolidWorks
                         own = doc.FeatureByName(ent_name)
                         if own is not None and own.Select2(append, 1):
                             return True

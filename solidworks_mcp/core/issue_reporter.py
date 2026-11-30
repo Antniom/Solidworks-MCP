@@ -173,6 +173,8 @@ def maybe_auto_report(tool: str, arguments: Any, message: str, error_code: Optio
         code = None
     if tool in AUTO_REPORT_SKIP_TOOLS or code not in AUTO_REPORT_CODES:
         return False
+    if "Filesystem security violation" in str(message or ""):
+        return False  # a path the caller chose outside the allowed folders: the message says what to do
     first = (str(message or "").strip().splitlines() or [""])[0]
     norm = re.sub(r"\d+", "#", first)[:160]
     fields = {

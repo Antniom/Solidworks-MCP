@@ -225,8 +225,10 @@ class InspectionOperations:
 
             # Default filepath
             if not filepath:
-                screenshots_dir = os.path.join(os.getcwd(), "screenshots")
-                os.makedirs(screenshots_dir, exist_ok=True)
+                # Not the working directory: an MCP client often starts the server in a folder the
+                # user cannot write to ("Access is denied: ...\screenshots").
+                from ..core.fs_policy import default_output_dir
+                screenshots_dir = default_output_dir("screenshots")
                 filename = f"capture_{int(time.time()*1000)}.png"
                 filepath = os.path.join(screenshots_dir, filename)
 

@@ -104,7 +104,8 @@ class SketchOperations:
                         "plane in the model (plane_name).",
                         SwErrors.swInvalidParameter,
                     )
-            plane_name = plane_map[plane_key]
+            from ..core.selection import standard_plane_name
+            plane_name = standard_plane_name(doc, plane_map[plane_key])  # localised SolidWorks
             target_plane_label = plane_name
 
             # Select base plane

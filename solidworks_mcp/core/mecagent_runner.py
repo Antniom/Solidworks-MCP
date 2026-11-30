@@ -619,8 +619,15 @@ class MecAgentRunnerBridge:
     def is_running(self) -> bool:
         return self._proc is not None and self._proc.poll() is None
 
-    def ensure_started(self, timeout: float = 30.0) -> Dict[str, Any]:
-        """Start the out-of-process .NET 10 runner if not already running."""
+    def ensure_started(self, timeout: Optional[float] = None) -> Dict[str, Any]:
+        """Start the out-of-process .NET 10 runner if not already running.
+        A cold start (first .NET launch after boot, antivirus scan of the runner) took over 30 s on
+        some PCs, so the wait is 90 s unless SW_MCP_RUNNER_START_TIMEOUT says otherwise."""
+        if timeout is None:
+            try:
+                timeout = float(os.environ.get("SW_MCP_RUNNER_START_TIMEOUT") or 90.0)
+            except ValueError:
+                timeout = 90.0
         with self._lock:
             if self.is_running and self._ready_event.is_set():
                 return self._ready_info

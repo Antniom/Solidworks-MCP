@@ -326,6 +326,10 @@ class DiagnosticOperations:
             elif (data or {}).get("retired") or "no registered add-in matches" in msg.lower() \
                     or "matches several add-ins" in msg.lower():
                 err_code = SwErrors.swInvalidParameter  # the caller's choice, not a server fault
+            elif "not registered in this installation" in msg or (data or {}).get("return_code") == 7:
+                # Not installed or not licensed here (e.g. Toolbox on Student editions): the PC's
+                # setup, not a server defect, so it must not be filed as a bug report.
+                err_code = SwErrors.swSolidWorksNotFound
             elif "not connected" in msg.lower():
                 err_code = SwErrors.swConnectionError
             elif "not found" in msg.lower():

@@ -8,7 +8,31 @@ for all file operations (open, save, export, screenshot).
 import os
 import tempfile
 from pathlib import Path
-from typing import List, Optional, Set, Tuple
+from typing import Callable, Iterable, List, Optional, Set, Tuple
+
+ALLOWED_DIRS_ENV = "SW_MCP_ALLOWED_DIRS"
+
+
+def default_output_dir(sub: str = "") -> str:
+    """
+    A folder the user can write to and find again: Documents\\SolidCADWorks[\\sub], else the temp
+    folder. The server's working directory is wherever the MCP client started it (often
+    C:\\Windows\\System32 or the plugin's install folder) and is usually not writable.
+    """
+    candidates = []
+    profile = os.environ.get("USERPROFILE") or os.path.expanduser("~")
+    for docs in (os.path.join(profile, "Documents"), os.path.join(profile, "OneDrive", "Documents")):
+        if os.path.isdir(docs):
+            candidates.append(os.path.join(docs, "SolidCADWorks"))
+    candidates.append(os.path.join(tempfile.gettempdir(), "SolidCADWorks"))
+    for base in candidates:
+        path = os.path.join(base, sub) if sub else base
+        try:
+            os.makedirs(path, exist_ok=True)
+            return path
+        except OSError:
+            continue
+    return tempfile.gettempdir()
 
 
 class FileSystemPolicy:
@@ -57,11 +81,35 @@ class FileSystemPolicy:
         legacy_test_dir = r"C:\SWMCP_Tests"
         if os.path.exists(legacy_test_dir):
             roots.append(legacy_test_dir)
+        # Project folders elsewhere (another drive, a network share): SW_MCP_ALLOWED_DIRS=D:\Work;E:\CAD
+        for extra in (os.environ.get(ALLOWED_DIRS_ENV) or "").split(os.pathsep):
+            if extra.strip():
+                roots.append(os.path.expandvars(os.path.expanduser(extra.strip().strip('"'))))
 
         # Resolve to canonical paths
         self.allowed_roots: List[str] = [
             os.path.realpath(r).lower() for r in roots if os.path.exists(r)
         ]
+        # Folders of the documents open in SolidWorks are allowed too, so a model the user opened
+        # from a project folder can be saved and exported next to itself. Set by the automation.
+        self.dynamic_roots_provider: Optional[Callable[[], Iterable[str]]] = None
+
+    def _dynamic_roots(self) -> List[str]:
+        if self.dynamic_roots_provider is None:
+            return []
+        try:
+            return [os.path.realpath(p).lower() for p in self.dynamic_roots_provider() if p]
+        except Exception:
+            return []
+
+    @staticmethod
+    def normalize(filepath: str) -> str:
+        """Expand ~ and %VARS%; a relative path goes into the default output folder rather than the
+        server's working directory (which is usually not writable)."""
+        p = os.path.expandvars(os.path.expanduser(filepath.strip().strip('"').strip("'")))
+        if not os.path.isabs(p):
+            p = os.path.join(default_output_dir(), p)
+        return p
 
     def add_allowed_root(self, path: str) -> None:
         """Add an authorized directory root."""
@@ -75,7 +123,7 @@ class FileSystemPolicy:
             canonical = os.path.realpath(path).lower()
             return any(
                 canonical == root or canonical.startswith(root + os.sep)
-                for root in self.allowed_roots
+                for root in list(self.allowed_roots) + self._dynamic_roots()
             )
         except Exception:
             return False
@@ -95,7 +143,7 @@ class FileSystemPolicy:
         if not filepath or not filepath.strip():
             return False, None, "Filepath cannot be empty."
 
-        clean_path = filepath.strip().strip('"').strip("'")
+        clean_path = self.normalize(filepath)
 
         # Canonicalize path
         try:
@@ -105,7 +153,11 @@ class FileSystemPolicy:
 
         # Verify allowed directory root
         if not self.is_path_allowed(canonical):
-            return False, None, f"Access denied: path '{filepath}' is outside permitted directory boundaries."
+            return False, None, (
+                f"Access denied: path '{filepath}' is outside the folders the server may use (the user "
+                f"profile, the temp folder, {default_output_dir()} and the folders of documents open in "
+                f"SolidWorks). Use one of those, or have the user add the folder to the {ALLOWED_DIRS_ENV} "
+                "environment variable (folders separated by ';') and restart the client.")
 
         # Extension check
         ext = os.path.splitext(canonical)[1].lower()

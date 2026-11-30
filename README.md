@@ -133,6 +133,10 @@ Everything this plugin does happens on your PC:
   is locked by default. Claude must ask you first and can only unlock it for the current session after you
   agree. Setting the environment variable
   `SW_MCP_ALLOW_EXEC=1` unlocks it permanently; leave it unset unless you want that.
+- **Folders**: the tools read and write files only in your user profile, the temp folder, and the folders of
+  documents open in SolidWorks. Screenshots and files given without a folder go to
+  `Documents\SolidCADWorks`. For project folders elsewhere (another drive, a network share), list them in
+  the environment variable `SW_MCP_ALLOWED_DIRS`, separated by `;`, and restart the client.
 - **Stopping stray processes**: `supervisor_clean_processes` can end orphaned SolidWorks processes, and only
   when called with explicit confirmation.
 

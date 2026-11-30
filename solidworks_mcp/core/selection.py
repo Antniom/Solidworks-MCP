@@ -62,6 +62,41 @@ class SelectionResult:
         }
 
 
+_STANDARD_PLANES = ("Front Plane", "Top Plane", "Right Plane")
+
+
+def standard_plane_name(doc: Any, plane_name: str) -> str:
+    """
+    The name the document really uses for a standard plane. Localised SolidWorks names them
+    differently ("Piano frontale", "Ebene vorne", "Plan de face"...), so "Front Plane" cannot be
+    selected by name there. The default planes are the first three RefPlane features, in the order
+    Front, Top, Right. Any other name is returned unchanged.
+    """
+    if plane_name not in _STANDARD_PLANES or doc is None:
+        return plane_name
+    try:
+        if doc.FeatureByName(plane_name) is not None:
+            return plane_name
+    except Exception:
+        pass
+    try:
+        from .com_compat import get_object_member
+        planes = []
+        f = get_object_member(doc, "FirstFeature")
+        guard = 0
+        while f is not None and len(planes) < 3 and guard < 200:
+            guard += 1
+            if get_attr_or_call(f, "GetTypeName2") == "RefPlane":
+                planes.append(str(f.Name))
+            f = get_object_member(f, "GetNextFeature")
+        idx = _STANDARD_PLANES.index(plane_name)
+        if len(planes) > idx:
+            return planes[idx]
+    except Exception as e:
+        logger.debug(f"standard_plane_name({plane_name}) failed: {e}")
+    return plane_name
+
+
 class DeclarativeSelectionResolver:
     """Resolves high-level declarative selection targets to live COM selections."""
 
@@ -108,17 +143,7 @@ class DeclarativeSelectionResolver:
             return None
         plane_name, sign = spec
         try:
-            feat = doc.FeatureByName(plane_name)
-            if feat is None:
-                # Renamed/localised planes: default planes are the first three RefPlanes in order.
-                order = ["Front Plane", "Top Plane", "Right Plane"].index(plane_name)
-                planes = []
-                f = doc.FirstFeature
-                while f is not None and len(planes) < 3:
-                    if get_attr_or_call(f, "GetTypeName2") == "RefPlane":
-                        planes.append(f)
-                    f = f.GetNextFeature
-                feat = planes[order] if len(planes) > order else None
+            feat = doc.FeatureByName(standard_plane_name(doc, plane_name))
             if feat is None:
                 return None
             ref_plane = get_attr_or_call(feat, "GetSpecificFeature2")
@@ -188,7 +213,7 @@ class DeclarativeSelectionResolver:
     @classmethod
     def _select_plane(cls, doc: Any, target: SelectionTarget) -> SelectionResult:
         raw_name = (target.name or "front").strip().lower()
-        plane_name = cls.PLANE_MAP.get(raw_name, target.name or "Front Plane")
+        plane_name = standard_plane_name(doc, cls.PLANE_MAP.get(raw_name, target.name or "Front Plane"))
 
         null_callout = win32com.client.VARIANT(pythoncom.VT_DISPATCH, None) if HAS_PYWIN32 else None
         try:

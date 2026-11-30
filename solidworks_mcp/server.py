@@ -105,6 +105,30 @@ logger = logging.getLogger("SolidWorksMCP")
 sw_automation = SolidWorksAutomation()
 
 
+def _open_document_folders() -> List[str]:
+    """Folders of the documents open in SolidWorks (allowed for saving/exporting next to them)."""
+    app = getattr(sw_automation, "_sw_app", None)
+    if app is None or not getattr(sw_automation, "is_connected", False):
+        return []
+    from .core.com_compat import get_attr_or_call as _gac
+    folders = set()
+    try:
+        for d in list(_gac(app, "GetDocuments") or []):
+            p = str(_gac(d, "GetPathName") or "")
+            if p:
+                folders.add(os.path.dirname(p))
+    except Exception:
+        pass
+    return sorted(folders)
+
+
+try:
+    from .core.fs_policy import get_fs_policy as _get_fs_policy
+    _get_fs_policy().dynamic_roots_provider = _open_document_folders
+except Exception:  # never block startup over the policy hook
+    pass
+
+
 def _tool_definitions():
     """Kept for callers that imported the catalog from this module."""
     return tool_definitions()
@@ -1188,6 +1212,9 @@ def get_tool_timeout(tool_name: str, cfg: Any, arguments: Optional[dict] = None)
         return float(getattr(cfg, "simulation_timeout", 600.0))
     elif tool_name in ("show_project_board", "project_action", "show_motion_scrubber"):
         return float(getattr(cfg, "open_save_timeout", 120.0))
+    elif tool_name == "get_feature_tree" and (arguments or {}).get("detail") in ("parametric", "context"):
+        # .NET runner: its first start alone may take up to 90 s on a cold PC.
+        return max(float(getattr(cfg, "default_timeout", 60.0)), 150.0)
     else:
         return float(getattr(cfg, "default_timeout", 60.0))
 

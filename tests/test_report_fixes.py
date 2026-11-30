@@ -133,6 +133,66 @@ def test_bad_arguments_rejected_by_schema(tool, args):
     assert server._validate_tool_arguments(tool, args)
 
 
+def test_relative_and_home_paths_go_to_the_output_folder(tmp_path, monkeypatch):
+    from solidworks_mcp.core import fs_policy
+    monkeypatch.setattr(fs_policy, "default_output_dir", lambda sub="": str(tmp_path / sub) if sub else str(tmp_path))
+    pol = fs_policy.FileSystemPolicy(allowed_roots=[str(tmp_path)])
+    ok, canonical, _ = pol.validate_path("part.SLDPRT")
+    assert ok and canonical.lower() == str(tmp_path / "part.SLDPRT").lower()
+    assert not pol.normalize("~/x.png").startswith("~")
+
+
+def test_open_document_folders_are_allowed(tmp_path):
+    from solidworks_mcp.core import fs_policy
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    pol = fs_policy.FileSystemPolicy(allowed_roots=[])
+    pol.allowed_roots = []  # nothing allowed by default for this test
+    assert not pol.is_path_allowed(str(proj / "a.SLDPRT"))
+    pol.dynamic_roots_provider = lambda: [str(proj)]
+    assert pol.is_path_allowed(str(proj / "a.SLDPRT"))
+    ok, _, msg = fs_policy.FileSystemPolicy(allowed_roots=[]).validate_path(r"Z:\nowhere\a.SLDPRT")
+    assert not ok and "SW_MCP_ALLOWED_DIRS" in msg
+
+
+class _Feat:
+    def __init__(self, name, typ):
+        self.Name, self._t, self.GetNextFeature = name, typ, None
+
+    def GetTypeName2(self):
+        return self._t
+
+
+class _Doc:
+    def __init__(self, names):
+        feats = [_Feat("Commenti", "CommentsFolder")] + [_Feat(n, "RefPlane") for n in names] + [_Feat("Origine", "OriginProfileFeature")]
+        for a, b in zip(feats, feats[1:]):
+            a.GetNextFeature = b
+        self.FirstFeature = feats[0]
+        self._by = {f.Name: f for f in feats}
+
+    def FeatureByName(self, n):
+        return self._by.get(n)
+
+
+def test_standard_planes_resolve_in_localised_solidworks():
+    from solidworks_mcp.core.selection import standard_plane_name
+    ita = _Doc(["Piano frontale", "Piano superiore", "Piano destro"])
+    assert [standard_plane_name(ita, p) for p in ("Front Plane", "Top Plane", "Right Plane")] == [
+        "Piano frontale", "Piano superiore", "Piano destro"]
+    eng = _Doc(["Front Plane", "Top Plane", "Right Plane"])
+    assert standard_plane_name(eng, "Top Plane") == "Top Plane"
+    assert standard_plane_name(ita, "Plane1") == "Plane1"
+
+
+def test_environment_failures_are_not_auto_reported():
+    from solidworks_mcp.core import issue_reporter
+    assert not issue_reporter.maybe_auto_report(
+        "save_document", {}, "Filesystem security violation: Access denied: ...", 4, "x")
+    from solidworks_mcp.constants import SwErrors
+    assert int(SwErrors.swSolidWorksNotFound) not in issue_reporter.AUTO_REPORT_CODES
+
+
 def test_drawing_unit_is_not_auto_filled():
     from solidworks_mcp.tool_schemas import length_unit_arguments
     assert "unit" not in length_unit_arguments("create_drawing_from_model")  # x/y stay metres by default
