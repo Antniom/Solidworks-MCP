@@ -22,7 +22,7 @@ Files this workflow keeps in the project folder:
 
 1. Ask for the project folder if the user has not named one. Never guess a folder.
 2. Look for `AGENT_CONTEXT.md` there, and also `*Agent_Context*.md`, `*agent context*.md` or `CLAUDE.md`, including
-   in a `99_Reference` subfolder.
+   in its subfolders (for example a reference or documents folder).
 3. **Found:** read it all. Read `DECISIONS_LOG.md` too. Then go to Step 6. Do not interview again; ask only about gaps
    that block the next module.
 4. **Not found:** do Steps 2–5 before modelling anything.
@@ -63,17 +63,17 @@ says it is unknown. Record unknowns as open questions; don't invent answers.
 
 ## Step 3: ask for the files
 
-Ask the user to put everything relevant in the project folder, then wait until they say it is done. Suggested
-layout (adapt to their scheme):
+Ask the user to put everything relevant in the project folder, then wait until they say it is done.
 
-```
-<project>/
-  99_Reference/        spec documents, PRD, sketches, renders/, photos, datasheets
-  90_Purchased_Parts/  <Vendor>/ STEP files of bought parts, named BUY_<Vendor>_<PartNo>
-  91_Fasteners/        vendor fastener CAD (user-supplied), FASTENER_LIST_<module>.md (written by you)
-  00_Final_Assembly/   skeleton / layout part, top assembly
-  01_<Module>/ 02_<Module>/ …   one folder per module or subassembly
-```
+Folder layout:
+
+1. **The user already has one** (an existing project, or a scheme they named): use it as it is. Don't rename or move
+   their folders.
+2. **No layout yet:** ask whether they want a particular structure.
+3. **They don't mind:** choose a simple, consistent one yourself, for example a folder for reference material, one
+   for bought parts, and one per module or subassembly next to the top assembly.
+
+Write the layout you use into `AGENT_CONTEXT.md` (section 4), so later agents follow it.
 
 Include: already-modelled parts, assemblies and drawings (`.SLDPRT`, `.SLDASM`, `.SLDDRW`); STEP/IGES of bought
 parts; spec and requirement documents; images; spreadsheets of dimensions or BOMs.
@@ -123,9 +123,9 @@ The tracklist is a table, kept current:
 ```markdown
 | # | Module / step | Folder | Status | Evidence | Notes |
 |---|---|---|---|---|---|
-| 1 | Skeleton / layout | 00_Final_Assembly | done | SKEL box 600×1450×650, captures viewed | |
-| 2 | Cabinet | 01_Cabinet | in progress | 12/18 parts | waiting Q3 |
-| 3 | Door | 02_Door | todo | | |
+| 1 | Cabinet | Cabinet | done | box 600×1450×650, interference clean, captures viewed | |
+| 2 | Door | Door | in progress | 5/8 parts | waiting Q3 |
+| 3 | Top assembly | (project root) | todo | | |
 ```
 
 Status values: `todo`, `in progress`, `blocked (reason)`, `done`. Only "done" when the module's assembly is
@@ -140,8 +140,8 @@ modelling.
 
 ## Step 6: work against the context
 
-- **Order:** the skeleton/layout first, then one module at a time in the tracklist order. Within a module: parts,
-  then its assembly (skeleton first, parts at their global position and fixed, moving parts mated), then checks.
+- **Order:** one module at a time in the tracklist order. Within a module: parts, then its assembly (parts at their
+  global position and fixed, moving parts mated), then checks.
 - **Before each module:** re-read its section and the neighbours' interface coordinates. Measure as-built
   neighbours (`inspect_model`, `select by="geometry"`) instead of trusting the spec when they differ, and log any
   difference.
@@ -195,8 +195,9 @@ Never call `project_action` yourself: it belongs to the view. Elsewhere the same
 - No claim without evidence: a number comes from `inspect_model` or a measurement, a look comes from a capture
   you opened.
 - Don't model fasteners or other catalogue parts unless the user asks for that. Model holes, inserts and
-  bosses to the norm sizes, and write `91_Fasteners/FASTENER_LIST_<module>.md` in the format from
-  `solidworks-purchased-parts`, including where to get each part's CAD (TraceParts or the maker).
+  bosses to the norm sizes, and write a `FASTENER_LIST_<module>.md` (in the project's bought-parts or module
+  folder) in the format from `solidworks-purchased-parts`, including where to get each part's CAD (TraceParts or
+  the maker).
 - Bought parts without CAD become orange envelope parts (`BUY_<Vendor>_<PN>_ENVELOPE`, property `Envelope = Yes`)
   with the real outer size and mounting features.
 - When a context-window or session limit is near, save everything, update the tracklist, and write the next step

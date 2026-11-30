@@ -495,6 +495,14 @@ class InspectionOperations:
 
             res_dict = res.to_dict()
             res_dict["selection_count"] = post_sel_count
+            # The exact requested point: SolidWorks' recorded pick point can be ~0.1 mm off it, and
+            # create_hole_wizard places the hole on it.
+            try:
+                self._last_face_pick_m = (
+                    [self._units.to_meters(float(v), unit) for v in point]
+                    if res.success and point is not None and str(target_type).lower() == "face" else None)
+            except Exception:
+                self._last_face_pick_m = None
 
             return self._result(
                 res.success,

@@ -42,8 +42,8 @@ parts from their SolidWorks Toolbox, use `solidworks-toolbox`.
 
 ## The list
 
-Write it as a Markdown file next to the model, or in `91_Fasteners/FASTENER_LIST_<module>.md` inside a
-`solidworks-project` folder. Also show it in the chat. Name the file `PURCHASED_PARTS_<assembly or part>.md`.
+Write it as a Markdown file next to the model, or as `FASTENER_LIST_<module>.md` in the bought-parts or module
+folder of a `solidworks-project` project. Also show it in the chat. Name the file `PURCHASED_PARTS_<assembly or part>.md`.
 Use this template:
 
 ```markdown
@@ -66,8 +66,8 @@ first.
 
 ## After the user downloads
 
-1. Ask the user where they saved the files (or find them in the project's `90_Purchased_Parts` /
-   `91_Fasteners` folders).
+1. Ask the user where they saved the files (or find them in the project's bought-parts folder, as recorded in
+   its `AGENT_CONTEXT.md`).
 2. Insert each part with `add_component` and mate it into its hole or seat.
 3. Run `check_interference` (threads are not modeled, so a bolt in a tapped hole overlaps as expected).
 4. Update the CAD status column.

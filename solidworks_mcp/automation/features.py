@@ -2388,9 +2388,14 @@ class FeatureOperations:
         depth: Optional[float] = None,
         diameter: Optional[float] = None,
         unit: str = "mm",
+        point: Optional[List[float]] = None,
     ) -> Dict:
         """
         Create a standard hole using Hole Wizard (IFeatureManager.HoleWizard5).
+        The hole is centred on `point` (world [x, y, z] on a planar face), or else on the point last
+        picked with select {by: point, target_type: face}. HoleWizard5 itself ignores the pick point
+        and drops the hole at an arbitrary spot on the face, so the placement sketch point is moved
+        to the requested centre afterwards and the result is checked against the hole's axis.
         """
         try:
             doc, err = self.get_active_doc()
@@ -2400,6 +2405,27 @@ class FeatureOperations:
             dtype = self.get_document_type(doc)
             if dtype != "Part":
                 return self._result(False, "create_hole_wizard requires a Part document", SwErrors.swInvalidDocumentType)
+
+            if point is not None:
+                if not isinstance(point, (list, tuple)) or len(point) != 3:
+                    return self._result(False, "point must be [x, y, z]", SwErrors.swInvalidParameter)
+                sel = self.select_entity(target_type="face", point=list(point), unit=unit)
+                if not sel.get("success"):
+                    return self._result(False, f"create_hole_wizard: no face at point {list(point)} {unit}: "
+                                               f"{sel.get('message')}", SwErrors.swSelectionError)
+            target_m = None
+            if point is not None:
+                target_m = [self._units.to_meters(float(v), unit) for v in point]
+            else:
+                try:
+                    pick = doc.SelectionManager.GetSelectionPoint2(1, -1)
+                    if pick and len(pick) >= 3:
+                        target_m = [float(v) for v in pick[:3]]
+                        asked = getattr(self, "_last_face_pick_m", None)
+                        if asked and math.dist(asked, target_m) < 0.001:
+                            target_m = list(asked)  # the point the caller asked for, not the ray hit
+                except Exception:
+                    target_m = None
 
             type_map = {
                 "counterbore": 0,
@@ -2544,6 +2570,19 @@ class FeatureOperations:
                 except Exception as td_ex:
                     logger.warning(f"create_hole_wizard: could not set thread depth: {td_ex}")
 
+            placement = None
+            if feat is not None and target_m is not None:
+                placement = self._place_hole_wizard_point(doc, feat, target_m)
+                if not placement.get("success"):
+                    return self._result(
+                        False,
+                        f"create_hole_wizard: feature '{getattr(feat, 'Name', '?')}' was created but could not be "
+                        f"moved to {[round(v * 1000, 3) for v in target_m]} mm ({placement.get('message')}). "
+                        "Delete it with manage_feature delete, or use hole_linear for holes at exact coordinates.",
+                        SwErrors.swFeatureError,
+                        {"feature_name": getattr(feat, "Name", None), "hole_center_mm": placement.get("hole_center_mm")},
+                    )
+
             # Plain holes made from an M-size are named after SolidWorks' fallback drill size
             # ("Ø0.15 (0.15) Diameter Hole1"); give them a truthful name.
             if feat is not None and htype_int == 2 and nominal and not diameter:
@@ -2597,11 +2636,82 @@ class FeatureOperations:
                 SwErrors.swSuccess,
                 {"feature_name": feat_name, "hole_type": hole_type, "size": size,
                  "volume_removed_mm3": round(removed, 2) if removed is not None else None,
+                 "hole_center_mm": placement.get("hole_center_mm") if placement else None,
                  "note": "fastener_type is informational; the fastener is chosen from standard + hole_type."},
             )
         except Exception as e:
             logger.error(f"create_hole_wizard error: {e}\n{traceback.format_exc()}")
             return self._result(False, f"create_hole_wizard error: {e}", SwErrors.swGeneralError)
+
+    def _place_hole_wizard_point(self, doc: Any, feat: Any, target_m: List[float]) -> Dict[str, Any]:
+        """Move the single point of a Hole Wizard placement sketch to a world point (metres), then
+        measure where the hole axis actually pierces the placement plane."""
+        from ..core.com_compat import get_object_member, transform_point
+        try:
+            sketch_feat = None
+            sub = get_object_member(feat, "GetFirstSubFeature")
+            while sub is not None:
+                if str(get_object_member(sub, "GetTypeName2")) in ("ProfileFeature", "3DProfileFeature"):
+                    sketch_feat = sub
+                    break
+                sub = get_object_member(sub, "GetNextSubFeature")
+            if sketch_feat is None:
+                return {"success": False, "message": "the hole has no placement sketch"}
+            sketch = get_object_member(sketch_feat, "GetSpecificFeature2")
+            xf = get_attr_or_call(sketch, "ModelToSketchTransform")
+            local = transform_point(xf.ArrayData, target_m)
+            sk_name = str(sketch_feat.Name)
+
+            doc.ClearSelection2(True)
+            if not doc.Extension.SelectByID2(sk_name, "SKETCH", 0, 0, 0, False, 0, null_dispatch(), 0):
+                return {"success": False, "message": f"could not select placement sketch {sk_name}"}
+            doc.EditSketch()
+            try:
+                active = get_attr_or_call(doc, "GetActiveSketch2")
+                pts = list(get_attr_or_call(active, "GetSketchPoints2") or [])
+                if not pts:
+                    return {"success": False, "message": "placement sketch has no point"}
+                # A multi-point placement sketch means several holes: only the nearest point is moved.
+                pt = min(pts, key=lambda p: (p.X - local[0]) ** 2 + (p.Y - local[1]) ** 2)
+                doc.ClearSelection2(True)
+                pt.Select4(False, null_dispatch())
+                # Relations inferred on creation (coincident with an edge or vertex) would pin it.
+                doc.SketchConstraintsDelAll()
+                doc.ClearSelection2(True)
+                pt.SetCoords(float(local[0]), float(local[1]), 0.0)
+            finally:
+                doc.SketchManager.InsertSketch(True)
+            get_attr_or_call(doc, "EditRebuild3")
+
+            # Measure: the axis of the hole's smallest cylindrical face, intersected with the plane.
+            center = None
+            best_r = None
+            for face in list(get_attr_or_call(feat, "GetFaces") or []):
+                surf = get_attr_or_call(face, "GetSurface")
+                if not get_attr_or_call(surf, "IsCylinder"):
+                    continue
+                cp = list(get_attr_or_call(surf, "CylinderParams"))
+                o, a, r = cp[0:3], cp[3:6], cp[6]
+                t = sum((target_m[i] - o[i]) * a[i] for i in range(3))
+                c = [o[i] + a[i] * t for i in range(3)]
+                if best_r is None or r < best_r:
+                    best_r, center = r, c
+            if center is None:
+                return {"success": False, "message": "no cylindrical face found on the hole"}
+            err_mm = math.dist(center, target_m) * 1000.0
+            center_mm = [round(v * 1000.0, 4) for v in center]
+            if err_mm > 0.01:
+                return {"success": False, "hole_center_mm": center_mm,
+                        "message": f"hole axis is at {center_mm} mm, {err_mm:.3f} mm from the target"}
+            return {"success": True, "hole_center_mm": center_mm}
+        except Exception as e:
+            logger.warning(f"Hole Wizard placement failed: {e}\n{traceback.format_exc()}")
+            try:
+                if get_attr_or_call(doc, "GetActiveSketch2") is not None:
+                    doc.SketchManager.InsertSketch(True)
+            except Exception:
+                pass
+            return {"success": False, "message": str(e)}
 
     def hole_linear(
         self,
@@ -2803,12 +2913,18 @@ class FeatureOperations:
             suffix, delta_dict = format_vol_delta(vol_before, vol_after)
             extent_str = (f"through-all ({walls_pierced} wall(s) pierced)" if through_all else f"{depth}mm deep")
             cbore_str = f" with C'bore D={cbore_diameter}mm x {cbore_depth}mm" if want_cbore else ""
+            hole_feat = (cut_res.get("data") or {}).get("feature_name")
+            cbore_feat = ((cbore_res or {}).get("data") or {}).get("feature_name") if want_cbore else None
+            feature_names = [n for n in (hole_feat, cbore_feat) if n]
             return self._result(
                 True,
                 f"Hole D={diameter}mm {extent_str}{cbore_str} on {face_axis}={face_value} "
                 f"({dist1}mm from {ref1_axis}={ref1_value}, {dist2}mm from {ref2_axis}={ref2_value}){suffix}",
                 SwErrors.swSuccess,
                 {
+                    "feature_name": hole_feat,
+                    "cbore_feature_name": cbore_feat,
+                    "feature_names": feature_names,
                     "hole_center_mm": [round(c, 2) for c in hole_pt_mm],
                     "diameter_mm": diameter,
                     "depth_mm": depth,

@@ -263,15 +263,45 @@ class DocumentOperations:
                 return self._new_document_failed("drawing", template)
             
             title = self._get_doc_title(doc)
-            
-            return self._result(True, f"Created drawing: {title}",
+            sheet_mm = self._apply_sheet_size(doc, paper_size)
+
+            return self._result(True, f"Created drawing: {title}"
+                              + (f" ({paper_size}, {sheet_mm[0]:g} x {sheet_mm[1]:g} mm)" if sheet_mm else ""),
                               SwErrors.swSuccess,
-                              {"name": title, "type": "Drawing", "paper_size": paper_size})
-            
+                              {"name": title, "type": "Drawing", "paper_size": paper_size, "sheet_size_mm": sheet_mm})
+
         except Exception as e:
             logger.error(f"Create drawing error: {e}\n{traceback.format_exc()}")
             return self._result(False, f"Error: {e}", SwErrors.swFileLoadError)
     
+    # swDwgPaperSizes_e and landscape width x height (m) per paper size.
+    _PAPER_SIZES = {
+        "A4": (6, 0.297, 0.210), "A3": (8, 0.420, 0.297), "A2": (9, 0.594, 0.420), "A1": (10, 0.841, 0.594),
+        "A0": (11, 1.189, 0.841), "LETTER": (0, 0.2794, 0.2159), "LEGAL": (12, 0.3556, 0.2159),
+    }
+
+    def _apply_sheet_size(self, doc: Any, paper_size: str) -> Optional[list]:
+        """The drawing template decides the sheet size, so `paper_size` used to be ignored (an 'A3'
+        drawing came out Letter). Resize the current sheet; returns the resulting [w, h] in mm."""
+        spec = self._PAPER_SIZES.get(str(paper_size or "").strip().upper())
+        try:
+            sheet = get_attr_or_call(doc, "GetCurrentSheet")
+            if sheet is None:
+                return None
+            if spec is not None:
+                code, w, h = spec
+                props = list(get_attr_or_call(sheet, "GetProperties2") or [])
+                if not (len(props) >= 7 and abs(props[5] - w) < 1e-4 and abs(props[6] - h) < 1e-4):
+                    if not sheet.SetSize(code, w, h):
+                        sheet.SetSize(12, w, h)  # user-defined size of the same dimensions
+                    get_attr_or_call(doc, "EditRebuild3")
+            props = list(get_attr_or_call(sheet, "GetProperties2") or [])
+            if len(props) >= 7:
+                return [round(props[5] * 1000.0, 1), round(props[6] * 1000.0, 1)]
+        except Exception as e:
+            logger.warning(f"Could not set the sheet size to {paper_size}: {e}")
+        return None
+
     NEUTRAL_IMPORT_EXTENSIONS = {".step", ".stp", ".stl", ".iges", ".igs", ".x_t", ".x_b", ".sat"}
 
     def _import_neutral_file(self, filepath: str):
@@ -479,15 +509,35 @@ class DocumentOperations:
         empty_export = win32com.client.VARIANT(pythoncom.VT_DISPATCH, None)
         ok = False
         detail = ""
+        # An assembly STL is written as one file per component ("<asm> - <comp>-1.STL") unless
+        # swSTLComponentsIntoOneFile is on, so the requested file never appeared. Turn it on (and the
+        # info-on-save dialog off) for this export only, then restore the user's settings.
+        restore = {}
+        if os.path.splitext(filepath)[1].lower() == ".stl" and self.get_document_type(doc) == "Assembly":
+            for pref, want in ((72, True), (70, False)):  # swSTLComponentsIntoOneFile, swSTLShowInfoOnSave
+                try:
+                    cur = bool(self._sw_app.GetUserPreferenceToggle(pref))
+                    if cur != want:
+                        self._sw_app.SetUserPreferenceToggle(pref, want)
+                        restore[pref] = cur
+                except Exception as ex:
+                    logger.debug(f"STL preference {pref}: {ex}")
         try:
-            # SaveAs3 options: 1 = swSaveAsOptions_Silent | 2 = swSaveAsOptions_Copy
-            ok = bool(doc.Extension.SaveAs3(filepath, 0, 1 | 2, empty_export, empty_export, errors, warnings))
-        except Exception as e1:
-            detail = f"Extension.SaveAs3: {e1}"
             try:
-                ok = bool(doc.Extension.SaveAs(filepath, 0, 1 | 2, empty_export, errors, warnings))
-            except Exception as e2:
-                detail += f"; Extension.SaveAs: {e2}"
+                # SaveAs3 options: 1 = swSaveAsOptions_Silent | 2 = swSaveAsOptions_Copy
+                ok = bool(doc.Extension.SaveAs3(filepath, 0, 1 | 2, empty_export, empty_export, errors, warnings))
+            except Exception as e1:
+                detail = f"Extension.SaveAs3: {e1}"
+                try:
+                    ok = bool(doc.Extension.SaveAs(filepath, 0, 1 | 2, empty_export, errors, warnings))
+                except Exception as e2:
+                    detail += f"; Extension.SaveAs: {e2}"
+        finally:
+            for pref, val in restore.items():
+                try:
+                    self._sw_app.SetUserPreferenceToggle(pref, val)
+                except Exception:
+                    pass
         size = os.path.getsize(filepath) if os.path.exists(filepath) else 0
         if not ok or size == 0:
             return self._result(

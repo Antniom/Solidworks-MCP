@@ -41,6 +41,7 @@ class DrawingOperations:
         x: float = 0.1,
         y: float = 0.1,
         paper_size: str = "A4",
+        unit: Optional[str] = None,
     ) -> Dict:
         """
         Create a new drawing and place a model view.
@@ -48,11 +49,15 @@ class DrawingOperations:
         Args:
             model_path: Optional path to part or assembly. If omitted, uses active document.
             view_name: View name to insert (e.g. '*Isometric', '*Front', '*Top', '*Right')
-            x: View X position on sheet in meters (default: 0.1m)
-            y: View Y position on sheet in meters (default: 0.1m)
+            x: View X position on sheet, in metres unless `unit` is given (default: 0.1 m)
+            y: View Y position on sheet, in metres unless `unit` is given (default: 0.1 m)
             paper_size: Paper size (A4, A3, Letter)
+            unit: Unit of x/y ('mm', 'm', 'inch', 'cm'). Omitted: metres, as before.
         """
         try:
+            if unit:
+                x = self._units.to_meters(float(x), unit)
+                y = self._units.to_meters(float(y), unit)
             if not self.is_connected:
                 if not getattr(self._config, "auto_connect", True):
                     return self._result(
@@ -115,12 +120,7 @@ class DrawingOperations:
 
             # Insert model view
             view = drw_doc.CreateDrawViewFromModelView3(target_model_path, view_name, float(x), float(y), 0.0)
-            view_name_created = None
-            if view is not None:
-                try:
-                    view_name_created = view.GetName2()
-                except Exception:
-                    pass
+            view_name_created = self._view_name(view)
 
             # Refresh drawing
             try:
@@ -146,12 +146,15 @@ class DrawingOperations:
             title = self._get_doc_title(drw_doc)
             return self._result(
                 True,
-                f"Created drawing '{title}' with view '{view_name_created or view_name}'",
+                f"Created drawing '{title}' with {view_name} view '{view_name_created or view_name}'",
                 SwErrors.swSuccess,
                 {
                     "drawing_name": title,
                     "model_path": target_model_path,
+                    # The drawing view's own name (e.g. "Drawing View1"), what parent_view takes.
                     "view_name": view_name_created or view_name,
+                    "created_view_name": view_name_created,
+                    "orientation": view_name,
                     "paper_size": paper_size,
                     "position_m": [x, y],
                     "view_count": post_view_count,
@@ -160,6 +163,119 @@ class DrawingOperations:
         except Exception as e:
             logger.error(f"create_drawing_from_model error: {e}")
             return self._result(False, f"Create drawing error: {e}", SwErrors.swGeneralError)
+
+    @staticmethod
+    def _view_name(view: Any) -> Optional[str]:
+        """IView.GetName2 is a method on some pywin32 builds and a property on others."""
+        if view is None:
+            return None
+        from ..core.com_compat import get_attr_or_call
+        for member in ("GetName2", "Name"):
+            try:
+                v = get_attr_or_call(view, member)
+                if v:
+                    return str(v)
+            except Exception:
+                continue
+        return None
+
+    def _drawing_views(self, doc: Any) -> list:
+        """The model views on the active sheet (the first IView returned is the sheet itself)."""
+        from ..core.com_compat import get_object_member
+        views = []
+        v = get_object_member(doc, "GetFirstView")
+        v = get_object_member(v, "GetNextView") if v is not None else None
+        while v is not None and len(views) < 500:
+            views.append(v)
+            v = get_object_member(v, "GetNextView")
+        return views
+
+    def add_drawing_view(
+        self,
+        view_type: str = "projected",
+        parent_view: Optional[str] = None,
+        orientation: str = "*Isometric",
+        x: float = 250.0,
+        y: float = 150.0,
+        model_path: Optional[str] = None,
+        unit: str = "mm",
+    ) -> Dict:
+        """
+        Add a view to the active drawing sheet.
+        view_type 'projected': an orthographic view projected from parent_view (IDrawingDoc.CreateUnfoldedViewAt3);
+            its direction follows from where it is placed relative to the parent (right of it = right view,
+            above it = top view in third-angle projection).
+        view_type 'model': a named model view (*Top, *Right, *Isometric, ...) of model_path or of the model
+            shown in parent_view / the first view (IDrawingDoc.CreateDrawViewFromModelView3).
+        """
+        try:
+            doc, err = self.get_active_doc()
+            if err:
+                return err
+            if doc.GetType != SwDocumentTypes.swDocDRAWING:
+                return self._result(False, "add_drawing_view requires an active Drawing document",
+                                    SwErrors.swInvalidDocumentType)
+            from ..core.com_compat import get_attr_or_call, null_dispatch
+            vt = str(view_type or "projected").strip().lower()
+            if vt not in ("projected", "model"):
+                return self._result(False, "view_type must be 'projected' or 'model'", SwErrors.swInvalidParameter)
+            x_m = self._units.to_meters(float(x), unit)
+            y_m = self._units.to_meters(float(y), unit)
+
+            views = self._drawing_views(doc)
+            by_name = {self._view_name(v): v for v in views}
+            parent = None
+            if parent_view:
+                parent = by_name.get(str(parent_view))
+                if parent is None:
+                    return self._result(False, f"No drawing view named '{parent_view}'. Views on this sheet: "
+                                               f"{[n for n in by_name if n]}", SwErrors.swSelectionError)
+            elif views:
+                parent = views[0]
+            pre = len(views)
+
+            if vt == "projected":
+                if parent is None:
+                    return self._result(False, "A projected view needs a parent view; the sheet has none. "
+                                               "Create one with create_drawing_from_model first.",
+                                        SwErrors.swSelectionError)
+                pname = self._view_name(parent)
+                doc.ClearSelection2(True)
+                if not doc.Extension.SelectByID2(pname, "DRAWINGVIEW", 0, 0, 0, False, 0, null_dispatch(), 0):
+                    return self._result(False, f"Could not select parent view '{pname}'", SwErrors.swSelectionError)
+                view = doc.CreateUnfoldedViewAt3(x_m, y_m, 0.0, False)
+            else:
+                path = model_path
+                if not path and parent is not None:
+                    try:
+                        path = get_attr_or_call(parent, "GetReferencedModelName")
+                    except Exception:
+                        path = None
+                if not path:
+                    return self._result(False, "A model view needs model_path, or a view on the sheet to take "
+                                               "the model from.", SwErrors.swInvalidParameter)
+                view = doc.CreateDrawViewFromModelView3(str(path), str(orientation), x_m, y_m, 0.0)
+            try:
+                doc.ClearSelection2(True)
+                get_attr_or_call(doc, "GraphicsRedraw2")
+            except Exception:
+                pass
+            post = len(self._drawing_views(doc))
+            name = self._view_name(view)
+            if view is None or post <= pre:
+                return self._result(False, f"The {vt} view was not created (views before {pre}, after {post}). "
+                                           "For a projected view, place it straight right/left/above/below the "
+                                           "parent view.", SwErrors.swGeneralError)
+            return self._result(
+                True, f"Added {vt} view '{name}' at ({x}, {y}) {unit}",
+                SwErrors.swSuccess,
+                {"created_view_name": name, "view_type": vt, "parent_view": self._view_name(parent),
+                 "orientation": orientation if vt == "model" else None,
+                 "position_mm": [round(x_m * 1000.0, 3), round(y_m * 1000.0, 3)], "view_count": post},
+            )
+        except Exception as e:
+            logger.error(f"add_drawing_view error: {e}")
+            return self._result(False, f"add_drawing_view error: {e}", SwErrors.swGeneralError)
 
     def export_drawing(self, filepath: str, format: str = "pdf") -> Dict:
         """

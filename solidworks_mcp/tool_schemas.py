@@ -12,7 +12,8 @@ from mcp.types import Tool
 
 # Tools whose "unit" argument is not a length unit.
 # (a pressure/force unit, the unit being set, or a mate value that may be an angle)
-_NON_LENGTH_UNIT_TOOLS = {"add_study_load", "set_units", "drive_kinematic_motion"}
+# create_drawing_from_model: its x/y were always metres, so `unit` is only applied when given.
+_NON_LENGTH_UNIT_TOOLS = {"add_study_load", "set_units", "drive_kinematic_motion", "create_drawing_from_model"}
 _LENGTH_UNIT_HINT = "Length unit (mm, inch, m, cm). Defaults to the unit chosen with set_units (mm initially)."
 
 
@@ -715,7 +716,10 @@ def _build_tools() -> List[Tool]:
         ),
         Tool(
             name="create_hole_wizard",
-            description="Create a standard Hole Wizard hole on the active face (IFeatureManager.HoleWizard5).",
+            description=("Create a standard Hole Wizard hole (IFeatureManager.HoleWizard5) on a planar face. The hole is "
+                         "centred on `point` (world [x, y, z] on the face), or else on the point last picked with "
+                         "select {by: point, target_type: face}. The result gives feature_name (e.g. 'CBORE for M6 Hex "
+                         "Socket Head Cap Screw1') and hole_center_mm, the measured axis position."),
             inputSchema={
                 "type": "object",
                 "properties": {
@@ -731,7 +735,10 @@ def _build_tools() -> List[Tool]:
                         "enum": ["ISO", "DIN", "ANSI Metric", "ANSI Inch"],
                         "description": "Fastener standard"
                     },
-                    "fastener_type": {"type": "string", "default": "Hex Bolt", "description": "Fastener description"},
+                    "point": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3,
+                              "description": "Hole centre as a world point [x, y, z] on a planar face (selects that face)"},
+                    "fastener_type": {"type": "string", "default": "Hex Bolt",
+                                      "description": "Informational only: the fastener follows from standard + hole_type"},
                     "size": {"type": "string", "default": "M6", "description": "Hole thread/clearance size (e.g. 'M6', 'M8', 'M10')"},
                     "end_condition": {
                         "type": "string",
@@ -1078,15 +1085,39 @@ def _build_tools() -> List[Tool]:
         # Drawing Tools (Phase 3)
         Tool(
             name="create_drawing_from_model",
-            description="Create a new drawing and insert an initial model view.",
+            description=("Create a new drawing and insert an initial model view. The result's view_name / "
+                         "created_view_name is the drawing view's own name (e.g. 'Drawing View1'), which "
+                         "add_drawing_view and create_section_view take as parent_view."),
             inputSchema={
                 "type": "object",
                 "properties": {
                     "model_path": {"type": "string", "description": "Optional model path (defaults to active document)"},
-                    "view_name": {"type": "string", "default": "*Isometric", "description": "Named view to insert"},
-                    "x": {"type": "number", "default": 0.1, "description": "View X position on sheet in meters"},
-                    "y": {"type": "number", "default": 0.1, "description": "View Y position on sheet in meters"},
+                    "view_name": {"type": "string", "default": "*Isometric", "description": "Model orientation to insert (*Front, *Top, *Right, *Isometric, ...)"},
+                    "x": {"type": "number", "default": 0.1, "description": "View X position on sheet, in metres unless unit is given"},
+                    "y": {"type": "number", "default": 0.1, "description": "View Y position on sheet, in metres unless unit is given"},
+                    "unit": {"type": "string", "enum": ["mm", "inch", "m", "cm"], "description": "Unit of x/y. Omit for metres."},
                     "paper_size": {"type": "string", "default": "A4", "enum": ["A4", "A3", "A2", "A1", "Letter"], "description": "Sheet size"}
+                },
+                "required": []
+            }
+        ),
+        Tool(
+            name="add_drawing_view",
+            description=("Add a view to the active drawing sheet. view_type 'projected' (default): an orthographic view "
+                         "projected from parent_view; its direction follows from where it is placed (right of the parent "
+                         "= right view, above = top view in third-angle; keep it straight beside the parent). view_type "
+                         "'model': a named orientation (*Top, *Right, *Isometric, ...) of the model in parent_view or "
+                         "model_path. Returns created_view_name."),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "view_type": {"type": "string", "enum": ["projected", "model"], "default": "projected", "description": "Projected from a parent view, or a named model view"},
+                    "parent_view": {"type": "string", "description": "Drawing view name, e.g. 'Drawing View1' (default: first view on the sheet)"},
+                    "orientation": {"type": "string", "default": "*Isometric", "description": "view_type 'model': named orientation"},
+                    "x": {"type": "number", "default": 250.0, "description": "View centre X on the sheet"},
+                    "y": {"type": "number", "default": 150.0, "description": "View centre Y on the sheet"},
+                    "model_path": {"type": "string", "description": "view_type 'model': model file (default: the parent view's model)"},
+                    "unit": {"type": "string", "enum": ["mm", "inch", "m", "cm"], "description": _LENGTH_UNIT_HINT}
                 },
                 "required": []
             }
@@ -1431,11 +1462,14 @@ def _build_tools() -> List[Tool]:
         ),
         Tool(
             name="load_addin",
-            description="Dynamically load and activate a SolidWorks add-in at runtime (e.g. 'simulation', 'toolbox', 'routing', 'motion', 'photoview', or path to DLL).",
+            description=("Dynamically load and activate a SolidWorks add-in at runtime: 'simulation', 'toolbox', "
+                         "'routing', 'motion', part of any registered add-in's title ('visualize', 'flow simulation', "
+                         "'plastics', 'cam', 'design checker', ...; get_capabilities lists them) or a DLL path. "
+                         "PhotoView 360 was retired in SOLIDWORKS 2024; use 'visualize'."),
             inputSchema={
                 "type": "object",
                 "properties": {
-                    "name": {"type": "string", "description": "Add-in nickname ('simulation', 'toolbox', 'routing', 'motion', 'photoview') or full path to DLL"}
+                    "name": {"type": "string", "description": "Add-in nickname, part of a registered add-in title, or full path to DLL"}
                 },
                 "required": ["name"]
             }

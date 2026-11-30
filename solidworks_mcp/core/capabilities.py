@@ -12,6 +12,73 @@ from .com_worker import get_sta_worker
 from ..utils import get_solidworks_info
 
 
+def discover_registered_addins() -> List[Dict[str, str]]:
+    """
+    Every SolidWorks add-in registered on this PC, from HKLM\\SOFTWARE\\SolidWorks\\AddIns and the
+    per-version ...\\SOLIDWORKS <year>\\Addins keys: [{title, description, clsid, dll}]. `dll` is the
+    file LoadAddIn needs (the CodeBase of a .NET add-in, whose InprocServer32 is mscoree.dll).
+    """
+    try:
+        import winreg
+    except ImportError:
+        return []
+
+    def _val(key, name=None):
+        try:
+            return str(winreg.QueryValueEx(key, name or "")[0])
+        except OSError:
+            return ""
+
+    roots = [r"SOFTWARE\SolidWorks\AddIns"]
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\SolidWorks") as sw:
+            i = 0
+            while True:
+                try:
+                    sub = winreg.EnumKey(sw, i)
+                except OSError:
+                    break
+                i += 1
+                if sub.upper().startswith("SOLIDWORKS 2"):
+                    roots.append(rf"SOFTWARE\SolidWorks\{sub}\Addins")
+    except OSError:
+        pass
+
+    found: Dict[str, Dict[str, str]] = {}
+    for root in roots:
+        try:
+            base = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, root)
+        except OSError:
+            continue
+        with base:
+            i = 0
+            while True:
+                try:
+                    clsid = winreg.EnumKey(base, i)
+                except OSError:
+                    break
+                i += 1
+                if clsid.upper() in found:
+                    continue
+                try:
+                    with winreg.OpenKey(base, clsid) as k:
+                        title, desc = _val(k, "Title"), _val(k, "Description")
+                except OSError:
+                    continue
+                dll = ""
+                try:
+                    with winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, rf"CLSID\{clsid}\InprocServer32") as k:
+                        dll = _val(k)
+                        if dll.lower().endswith("mscoree.dll"):
+                            code_base = _val(k, "CodeBase")
+                            if code_base:
+                                dll = code_base.replace("file:///", "").replace("/", "\\")
+                except OSError:
+                    pass
+                found[clsid.upper()] = {"title": title or clsid, "description": desc, "clsid": clsid, "dll": dll}
+    return sorted(found.values(), key=lambda a: a["title"].lower())
+
+
 class CapabilityInspector:
     """Discovers and formats SolidWorks system capabilities and runtime state."""
 
@@ -22,10 +89,6 @@ class CapabilityInspector:
         "simulation": {
             "prog_ids": ["CosmosWorks.CosmosWorks", "SldWorks.Simulation"],
             "name": "SOLIDWORKS Simulation (COSMOSWorks)",
-        },
-        "photoview": {
-            "prog_ids": ["PhotoView360.PhotoView360Addin", "PhotoView360.Addin"],
-            "name": "PhotoView 360",
         },
         "toolbox": {
             "prog_ids": ["swBrowser.Browser", "SWBrowser.SWBrowserAddIn", "Toolbox.Addin"],
@@ -144,5 +207,16 @@ class CapabilityInspector:
                     caps["addins"][addin_key] = entry
             except Exception as e:
                 caps["runtime"]["inspection_error"] = str(e)
+
+        # Every registered add-in (Visualize, Flow Simulation, Plastics, CAM, ...), by title; each can
+        # be loaded with load_addin by (part of) its title. PhotoView 360 was retired in SOLIDWORKS
+        # 2024 (renders come from SOLIDWORKS Visualize).
+        try:
+            caps["registered_addins"] = [
+                {"title": a["title"], "file_found": bool(a["dll"]) and os.path.exists(a["dll"])}
+                for a in discover_registered_addins()
+            ]
+        except Exception as e:
+            caps["registered_addins_error"] = str(e)
 
         return caps

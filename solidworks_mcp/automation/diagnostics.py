@@ -31,10 +31,35 @@ KNOWN_ADDINS = {
     "toolbox": r"Toolbox\SwBrowser.dll",
     "swbrowser": r"Toolbox\SwBrowser.dll",
     "swtoolbox": r"Toolbox\SwBrowser.dll",
-    "photoview": r"PhotoView 360\photoview360.dll",
     "routing": r"Routing\routing.dll",
     "motion": r"Motion\motion.dll",
 }
+
+# PhotoView 360 was retired in SOLIDWORKS 2024 (renders come from SOLIDWORKS Visualize).
+RETIRED_ADDINS = {"photoview", "photoview360", "photoview 360"}
+
+# Short names for add-ins found in the registry by title (see discover_registered_addins).
+ADDIN_TITLE_ALIASES = {
+    "visualize": "visualize", "flow": "flow simulation", "flow simulation": "flow simulation", "cfd": "flow simulation",
+    "plastics": "plastics", "cam": "solidworks cam", "circuitworks": "circuitworks", "scanto3d": "scanto3d",
+    "design checker": "design checker", "designchecker": "design checker", "costing": "costing",
+    "tolanalyst": "tolanalyst", "sustainability": "green analysis", "presentation": "presentation manager",
+}
+
+
+def _match_registered_addin(name: str):
+    """(add-in, None) for a registered add-in whose title matches name or its alias, else (None, hint)."""
+    from ..core.capabilities import discover_registered_addins
+    regs = discover_registered_addins()
+    key = name.strip().lower()
+    needle = ADDIN_TITLE_ALIASES.get(key, key)
+    hits = [a for a in regs if needle in a["title"].lower()]
+    if len(hits) == 1:
+        return hits[0], None
+    titles = [a["title"] for a in regs]
+    if len(hits) > 1:
+        return None, f"'{name}' matches several add-ins: {[a['title'] for a in hits]}. Use a longer part of the title."
+    return None, f"No registered add-in matches '{name}'. Registered add-ins: {titles}"
 
 # SolidWorks swLoadAddinError_e mappings
 SW_LOAD_ADDIN_STATUS = {
@@ -161,7 +186,8 @@ class DiagnosticOperations:
         Programmatically load and enable a SolidWorks add-in DLL at runtime.
 
         Args:
-            name_or_path: Add-in nickname ('simulation', 'toolbox', 'routing', 'motion', 'photoview')
+            name_or_path: Add-in nickname ('simulation', 'toolbox', 'routing', 'motion'), part of a
+                          registered add-in's title ('visualize', 'flow simulation', 'plastics', 'cam', ...)
                           or absolute path to .dll
         """
         def _worker():
@@ -170,6 +196,24 @@ class DiagnosticOperations:
 
             dll_path = name_or_path
             norm_name = name_or_path.strip().lower()
+
+            if norm_name in RETIRED_ADDINS:
+                vis, _ = _match_registered_addin("visualize")
+                return False, ("PhotoView 360 was retired in SOLIDWORKS 2024 and is not installed. Photorealistic "
+                               "renders now come from SOLIDWORKS Visualize"
+                               + (" (installed here: load_addin 'visualize')." if vis else
+                                  ", which is not registered on this PC.")
+                               + " For a quick image of the model use capture_viewport."), {"retired": True}
+
+            looks_like_path = os.path.isabs(name_or_path) or norm_name.endswith(".dll")
+            if norm_name not in KNOWN_ADDINS and not looks_like_path:
+                addin, hint = _match_registered_addin(name_or_path)
+                if addin is None:
+                    return False, hint, None
+                if not addin["dll"] or not os.path.exists(addin["dll"]):
+                    return False, (f"Add-in '{addin['title']}' is registered but its file was not found "
+                                   f"({addin['dll'] or 'no path registered'})."), {"title": addin["title"]}
+                dll_path = addin["dll"]
 
             if norm_name in KNOWN_ADDINS:
                 # Find SolidWorks install root dynamically
@@ -279,6 +323,9 @@ class DiagnosticOperations:
             ok, msg, data = res
             if ok:
                 err_code = SwErrors.swSuccess
+            elif (data or {}).get("retired") or "no registered add-in matches" in msg.lower() \
+                    or "matches several add-ins" in msg.lower():
+                err_code = SwErrors.swInvalidParameter  # the caller's choice, not a server fault
             elif "not connected" in msg.lower():
                 err_code = SwErrors.swConnectionError
             elif "not found" in msg.lower():

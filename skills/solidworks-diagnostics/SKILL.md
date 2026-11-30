@@ -58,9 +58,11 @@ unsaved work in those processes is lost.
 
 ## 6. Add-ins
 
-`load_addin {"name": "simulation"}` (also `toolbox`, `routing`, `motion`, `photoview`, or a DLL path) loads
-an add-in into the running session and reports whether it is active. If Toolbox is not registered, use
-`solidworks-din-parts` instead.
+`load_addin {"name": "simulation"}` (also `toolbox`, `routing`, `motion`, part of any registered add-in's
+title such as `visualize`, `flow simulation`, `plastics` or `cam`, or a DLL path) loads an add-in into the
+running session and reports whether it is active. `get_capabilities` lists the registered add-ins.
+PhotoView 360 was retired in SOLIDWORKS 2024; renders come from SOLIDWORKS Visualize. If Toolbox is not
+registered, use `solidworks-din-parts` instead.
 
 ## 7. execute_code (consent-gated)
 

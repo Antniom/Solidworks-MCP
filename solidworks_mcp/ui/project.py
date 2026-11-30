@@ -84,15 +84,20 @@ def resolve_folder(folder: str) -> Tuple[Optional[str], Optional[str]]:
 
 
 def find_context_file(folder: str) -> Optional[str]:
-    """AGENT_CONTEXT.md, or a *Agent_Context*.md / CLAUDE.md, in the folder or its 99_Reference subfolder."""
+    """AGENT_CONTEXT.md, or a *Agent_Context*.md / CLAUDE.md, in the folder or one of its direct subfolders
+    (the folder itself first). Projects use their own layout, so no subfolder name is assumed."""
     candidates = [folder] + [os.path.join(folder, d) for d in sorted(os.listdir(folder))
-                             if d.lower().startswith("99_") and os.path.isdir(os.path.join(folder, d))]
+                             if not d.startswith(".") and os.path.isdir(os.path.join(folder, d))]
     for directory in candidates:
-        names = os.listdir(directory)
+        try:
+            names = os.listdir(directory)
+        except OSError:
+            continue
         for name in CONTEXT_NAMES:
             if name in names:
                 return os.path.join(directory, name)
-        for pattern in CONTEXT_PATTERNS:
+        # In a subfolder only an agent-context file counts (a CLAUDE.md there belongs to something else).
+        for pattern in (CONTEXT_PATTERNS if directory == folder else CONTEXT_PATTERNS[:1]):
             for name in sorted(names):
                 if pattern.match(name) and os.path.isfile(os.path.join(directory, name)):
                     return os.path.join(directory, name)

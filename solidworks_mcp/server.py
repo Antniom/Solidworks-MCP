@@ -841,14 +841,15 @@ _TOOL_HANDLERS: Dict[str, Callable[[dict], Dict[str, Any]]] = {
     'create_shell': _auto('create_shell', ('thickness', 1.0), ('outward', False), 'unit', 'face_indices', ('body_index', 1)),
     'create_pattern': _auto('create_pattern', ('pattern_type', 'linear'), 'feature_name', ('num1', 2), ('spacing1', 10.0), ('flip_dir1', False), ('num2', 1), ('spacing2', 0.0), ('flip_dir2', False), ('angle', 360.0), ('equal_spacing', True), 'unit', 'direction1', 'direction2', 'mirror_plane', ('merge', True)),
     'sweep_tube': _auto('sweep_tube', ('points', []), ('diameter', 8.0), ('bend_radius', 0.0), ('merge', True), 'unit'),
-    'create_hole_wizard': _auto('create_hole_wizard', ('hole_type', 'counterbore'), ('standard', 'ISO'), ('fastener_type', 'Hex Bolt'), ('size', 'M6'), ('end_condition', 'through_all'), 'depth', 'diameter', 'unit'),
+    'create_hole_wizard': _auto('create_hole_wizard', ('hole_type', 'counterbore'), ('standard', 'ISO'), ('fastener_type', 'Hex Bolt'), ('size', 'M6'), ('end_condition', 'through_all'), 'depth', 'diameter', 'unit', 'point'),
     'inspect_model': _auto('inspect_model'),
     'verify_model': _auto('verify_model', 'expected_dx', 'expected_dy', 'expected_dz', ('expected_bodies', 1), ('tolerance_mm', 0.2)),
     'add_component': _auto('add_component', ('component_path', ''), ('x', 0.0), ('y', 0.0), ('z', 0.0), 'unit', 'rotation_deg', 'fixed'),
     'add_mate': _auto('add_mate', ('mate_type', 'coincident'), ('entity1', ''), ('entity2', ''), 'comp1', 'comp2', ('align', 0), ('flip', False), ('distance', 0.0), ('angle', 0.0), 'min_limit', 'max_limit', 'unit', ('use_selection', False), 'gear_ratio'),
     'check_interference': _auto('check_interference', ('treat_coincidence_as_interference', False)),
     'list_components': _auto('list_components'),
-    'create_drawing_from_model': _auto('create_drawing_from_model', 'model_path', ('view_name', '*Isometric'), ('x', 0.1), ('y', 0.1), ('paper_size', 'A4')),
+    'create_drawing_from_model': _auto('create_drawing_from_model', 'model_path', ('view_name', '*Isometric'), ('x', 0.1), ('y', 0.1), ('paper_size', 'A4'), 'unit'),
+    'add_drawing_view': _auto('add_drawing_view', ('view_type', 'projected'), 'parent_view', ('orientation', '*Isometric'), ('x', 250.0), ('y', 150.0), 'model_path', ('unit', 'mm')),
     'export_drawing': _auto('export_drawing', ('filepath', ''), ('format', 'pdf')),
     'import_model_items': _auto('import_model_items', ('option', 1), ('types', 1), ('all_views', True), ('duplicate_dims', False), ('hidden_feature_dims', False), ('use_placement_in_sketch', True)),
     'add_drawing_dimension': _auto('add_drawing_dimension', ('x', 0.0), ('y', 0.0), ('z', 0.0), 'unit'),
@@ -886,8 +887,8 @@ _TOOL_HANDLERS: Dict[str, Callable[[dict], Dict[str, Any]]] = {
     'create_sketch': _create_sketch,
     'get_feature_tree': _route('detail', {
         'list': lambda a: _list_features_fixed(),
-        'parametric': _sdk("getFeatureTreeJson", "Failed to build feature tree JSON",
-                           "Built parametric feature tree JSON IR"),
+        'parametric': lambda a: _dedupe_feature_tree(_sdk("getFeatureTreeJson", "Failed to build feature tree JSON",
+                                                          "Built parametric feature tree JSON IR")(a)),
         'context': _context_fast,
     }, default='list'),
     'select': _route('by', {
@@ -1835,6 +1836,80 @@ def _execute_python_fixed(
 # FIXED: list_features
 # ============================================================================
 
+def _dedupe_feature_tree(result: Dict[str, Any]) -> Dict[str, Any]:
+    """The SDK walks the flat feature list and each feature's sub-features, so an absorbed sketch
+    comes back twice in features[] (once without and once with its parent) and twice in sketches[].
+    Keep one entry per feature id, the one that names the absorbing parent, in the parent's place."""
+    try:
+        data = result.get("data") if isinstance(result, dict) else None
+        tree = data.get("featureTree") if isinstance(data, dict) else None
+        if not isinstance(tree, dict):
+            return result
+        feats = tree.get("features")
+        if isinstance(feats, list):
+            def key(f):
+                fid = f.get("id") if isinstance(f, dict) else None
+                return ("id", fid) if fid not in (None, -1) else ("name", f.get("name") if isinstance(f, dict) else id(f))
+            with_parent = {key(f) for f in feats if isinstance(f, dict) and f.get("parent_name")}
+            seen, out = set(), []
+            for f in feats:
+                k = key(f)
+                if isinstance(f, dict) and not f.get("parent_name") and k in with_parent:
+                    continue  # the copy listed under its parent is kept instead
+                if k in seen:
+                    continue
+                seen.add(k)
+                out.append(f)
+            tree["features"] = out
+        sketches = tree.get("sketches")
+        if isinstance(sketches, list):
+            seen, out = set(), []
+            for s in sketches:
+                k = s.get("feature_name") if isinstance(s, dict) else None
+                if k is not None and k in seen:
+                    continue
+                seen.add(k)
+                out.append(s)
+            tree["sketches"] = out
+    except Exception as e:  # never lose the tree over the clean-up
+        logger.debug(f"feature tree dedupe skipped: {e}")
+    return result
+
+
+def _feature_children(feat: Any) -> List[Any]:
+    """Sub-features of a feature (absorbed sketches, etc.); GetFirstSubFeature is a method or a property."""
+    kids = []
+    try:
+        sub = get_object_member(feat, "GetFirstSubFeature")
+        guard = 0
+        while sub is not None and guard < 500:
+            kids.append(sub)
+            sub = get_object_member(sub, "GetNextSubFeature")
+            guard += 1
+    except Exception:
+        pass
+    return kids
+
+
+def _feature_row(feat: Any) -> Dict[str, Any]:
+    try:
+        name = str(feat.Name)
+    except Exception:
+        name = "<unknown>"
+    try:
+        feat_type = get_object_member(feat, "GetTypeName2")
+    except Exception:
+        try:
+            feat_type = feat.GetTypeName()
+        except Exception:
+            feat_type = "<unknown>"
+    try:
+        suppressed = bool(feat.IsSuppressed())
+    except Exception:
+        suppressed = False
+    return {"name": name, "type": str(feat_type), "suppressed": suppressed}
+
+
 def _list_features_fixed() -> Dict:
     """
     List all features in the active document.
@@ -1845,88 +1920,32 @@ def _list_features_fixed() -> Dict:
         if err:
             return err
         
-        features = []
-        
-        # FIXED: FirstFeature is a property in SW 2025 COM, not a method
+        # The flat feature list (FirstFeature/GetNextFeature) holds an absorbed sketch *before* the
+        # feature that consumes it. Collect it flat, then print each absorbed sketch indented under
+        # its parent instead of at top level, so the "indented = sub-feature" header holds.
+        top = []  # (row, [child rows])
         feat = get_object_member(doc, "FirstFeature")
-        
-        while feat is not None:
+        guard = 0
+        while feat is not None and guard < 20000:
+            guard += 1
             try:
-                name = ""
-                feat_type = ""
-                suppressed = False
-                
-                try:
-                    name = feat.Name
-                except Exception:
-                    name = "<unknown>"
-                
-                # FIXED: GetTypeName2 is a property in SW 2025 COM
-                try:
-                    feat_type = feat.GetTypeName2
-                    if callable(feat_type):
-                        feat_type = feat_type()
-                except Exception:
-                    try:
-                        feat_type = feat.GetTypeName()
-                    except Exception:
-                        feat_type = "<unknown>"
-                
-                try:
-                    suppressed = feat.IsSuppressed()
-                except Exception:
-                    suppressed = False
-                
-                features.append({
-                    "name": name,
-                    "type": feat_type,
-                    "suppressed": bool(suppressed)
-                })
-
-                # Iterate subfeatures (absorbed sketches, reference geometry, etc.)
-                try:
-                    subfeat = getattr(feat, "GetFirstSubFeature", None)
-                    if callable(subfeat):
-                        subfeat = subfeat()
-                    while subfeat is not None:
-                        try:
-                            s_name = getattr(subfeat, "Name", "<unknown>")
-                            s_type = getattr(subfeat, "GetTypeName2", None)
-                            if callable(s_type):
-                                s_type = s_type()
-                            elif s_type is None:
-                                s_type = getattr(subfeat, "GetTypeName", lambda: "<unknown>")()
-                            s_supp = False
-                            try:
-                                s_supp = subfeat.IsSuppressed()
-                            except Exception:
-                                pass
-                            features.append({
-                                "name": s_name,
-                                "type": str(s_type),
-                                "suppressed": bool(s_supp),
-                                "parent": name,
-                            })
-                        except Exception:
-                            pass
-                        next_sub = getattr(subfeat, "GetNextSubFeature", None)
-                        subfeat = next_sub() if callable(next_sub) else next_sub
-                except Exception:
-                    pass
-                
+                row = _feature_row(feat)
+                kids = [dict(_feature_row(k), parent=row["name"]) for k in _feature_children(feat)]
+                top.append((row, kids))
             except Exception as e:
-                features.append({
-                    "name": "<error>",
-                    "type": str(e),
-                    "suppressed": False
-                })
-            
-            # FIXED: GetNextFeature is a property in SW 2025 COM
+                top.append(({"name": "<error>", "type": str(e), "suppressed": False}, []))
             try:
                 feat = get_object_member(feat, "GetNextFeature")
             except Exception:
                 break
-        
+        absorbed = {k["name"] for _, kids in top for k in kids}
+        features = []
+        for row, kids in top:
+            if row["name"] in absorbed:
+                continue  # printed under the feature that absorbs it
+            features.append(row)
+            features.extend(kids)
+
         # One line per feature; the empty system folders every document has are only counted.
         system_types = {
             "CommentsFolder", "FavoriteFolder", "HistoryFolder", "SelectionSetFolder", "SensorFolder",
@@ -1935,6 +1954,10 @@ def _list_features_fixed() -> Dict:
         }
         shown = [f for f in features
                  if f["type"] not in system_types and f.get("parent") not in ("Lights and Cameras",)]
+        # Sub-features of a hidden system folder (notes areas, configuration tables) are hidden with it.
+        hidden_parents = {f["name"] for f in features if not f.get("parent") and f["type"] in system_types}
+        hidden_parents.add("Lights and Cameras")
+        shown = [f for f in shown if f.get("parent") not in hidden_parents]
         lines = []
         for f in shown:
             line = f"{'  ' if f.get('parent') else ''}{f['name']} [{f['type']}]"
