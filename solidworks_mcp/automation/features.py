@@ -2552,6 +2552,13 @@ class FeatureOperations:
             )
             get_attr_or_call(doc, "EditRebuild3")
 
+            # HoleWizard5 refuses plain holes (swWzdHole) on SolidWorks 2025 for every size string and
+            # table tried (drill sizes 'Ø6.6', screw clearances 'M6', explicit diameter). Cut the hole
+            # from a circle on the face instead, as hole_linear does.
+            if feat is None and htype_int == 2 and target_m is not None and diam_m != DEFAULT:
+                return self._plain_hole_by_cut(doc, target_m, diam_m, depth_m if end_int == 0 else None,
+                                               size, nominal, bool(diameter))
+
             ok, post_msg, post_diag = verify_mutation_post_condition(doc, feat, pre_state, "feature")
             if not ok:
                 return self._result(
@@ -2649,6 +2656,48 @@ class FeatureOperations:
         except Exception as e:
             logger.error(f"create_hole_wizard error: {e}\n{traceback.format_exc()}")
             return self._result(False, f"create_hole_wizard error: {e}", SwErrors.swGeneralError)
+
+    def _plain_hole_by_cut(self, doc: Any, target_m: List[float], diam_m: float, depth_m: Optional[float],
+                           size: str, nominal: Optional[float], explicit_diameter: bool) -> Dict:
+        """Plain round hole at a world point on a planar face: sketch circle + cut (blind or through all)."""
+        p_mm = [v * 1000.0 for v in target_m]
+        sk = self.create_sketch_on_face(x=p_mm[0], y=p_mm[1], z=p_mm[2], unit="mm")
+        if not sk.get("success"):
+            return self._result(False, f"create_hole_wizard (plain hole): could not sketch on the face at {p_mm} mm: "
+                                       f"{sk.get('message')}", SwErrors.swFeatureError)
+        try:
+            cx, cy = self.world_point_to_sketch(p_mm, "mm")
+            circ = self.draw_circle(x=cx, y=cy, radius=diam_m * 500.0, unit="mm")
+            if not circ.get("success"):
+                raise ValueError(circ.get("message"))
+        except Exception as ex:
+            self.exit_sketch()
+            return self._result(False, f"create_hole_wizard (plain hole): could not draw the hole circle: {ex}",
+                                SwErrors.swFeatureError)
+        through = depth_m is None
+        cut = self.cut_extrude(depth=(depth_m * 1000.0) if not through else 10.0, through_all=through,
+                               unit="mm", reverse_dir=False)
+        if not cut.get("success"):
+            return self._result(False, f"create_hole_wizard (plain hole): the cut failed: {cut.get('message')}",
+                                SwErrors.swFeatureError, cut.get("data"))
+        name = (cut.get("data") or {}).get("feature_name")
+        d_mm = round(diam_m * 1000.0, 4)
+        if name and nominal and not explicit_diameter:
+            try:
+                feat = doc.FeatureByName(name)
+                new = f"M{nominal:g} Clearance Hole Ø{d_mm:g}"
+                feat.Name = new
+                name = new
+            except Exception:
+                pass
+        return self._result(
+            True, f"Plain hole Ø{d_mm:g} mm ({size}) {'through all' if through else f'{depth_m * 1000:g} mm deep'} "
+                  f"at {[round(v, 4) for v in p_mm]} mm (cut feature; Hole Wizard does not create plain holes "
+                  "through the API)",
+            SwErrors.swSuccess,
+            {"feature_name": name, "hole_type": "hole", "size": size, "diameter_mm": d_mm,
+             "hole_center_mm": [round(v, 4) for v in p_mm], "method": "sketch circle + cut",
+             "geometry_delta": (cut.get("data") or {}).get("geometry_delta")})
 
     def _place_hole_wizard_point(self, doc: Any, feat: Any, target_m: List[float]) -> Dict[str, Any]:
         """Move the single point of a Hole Wizard placement sketch to a world point (metres), then
