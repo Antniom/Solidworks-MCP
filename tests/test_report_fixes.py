@@ -1,0 +1,139 @@
+"""
+No-SolidWorks tests for the fixes and tools added from the live-use reports: feature tree dedupe,
+sketch entity picking, flat-pattern DXF extent, add-in lookup, project context search and schemas.
+"""
+
+import pytest
+
+from solidworks_mcp import server
+from solidworks_mcp.automation import diagnostics, reference_geometry, sketch_constraints
+from solidworks_mcp.ui import project
+
+
+def _tree(features, sketches):
+    return {"success": True, "data": {"featureTree": {"features": features, "sketches": sketches}}}
+
+
+def test_absorbed_sketch_listed_once_under_its_parent():
+    res = server._dedupe_feature_tree(_tree(
+        [{"name": "Origin", "id": 1, "parent_name": None},
+         {"name": "Sketch1", "id": 43, "parent_name": None},
+         {"name": "Boss-Extrude1", "id": 44, "parent_name": None},
+         {"name": "Sketch1", "id": 43, "parent_name": "Boss-Extrude1"}],
+        [{"feature_name": "Sketch1"}, {"feature_name": "Sketch1"}]))
+    tree = res["data"]["featureTree"]
+    assert [(f["name"], f["parent_name"]) for f in tree["features"]] == [
+        ("Origin", None), ("Boss-Extrude1", None), ("Sketch1", "Boss-Extrude1")]
+    assert tree["sketches"] == [{"feature_name": "Sketch1"}]
+
+
+def test_dedupe_leaves_failures_and_odd_shapes_alone():
+    fail = {"success": False, "message": "x", "data": None}
+    assert server._dedupe_feature_tree(fail) is fail
+    odd = {"success": True, "data": {"featureTree": "not a dict"}}
+    assert server._dedupe_feature_tree(odd) == odd
+
+
+class _P:
+    def __init__(self, x, y):
+        self.X, self.Y = x, y
+
+
+class _Line:
+    def __init__(self, a, b):
+        self.a, self.b = _P(*a), _P(*b)
+
+    def GetType(self):
+        return 0
+
+    def GetStartPoint2(self):
+        return self.a
+
+    def GetEndPoint2(self):
+        return self.b
+
+
+class _Circle:
+    def __init__(self, c, r):
+        self.c, self.r = _P(*c), r
+
+    def GetType(self):
+        return 1
+
+    def GetCenterPoint2(self):
+        return self.c
+
+    def GetRadius(self):
+        return self.r
+
+
+def test_segment_distance_line_and_circle():
+    line = _Line((0, 0), (0.1, 0))
+    assert sketch_constraints._seg_distance(line, (0.05, 0.0002)) == pytest.approx(0.0002)
+    assert sketch_constraints._seg_distance(line, (0.12, 0)) == pytest.approx(0.02)  # past the end point
+    circ = _Circle((0.05, 0.025), 0.01)
+    assert sketch_constraints._seg_distance(circ, (0.06, 0.025)) == pytest.approx(0.0)
+    assert sketch_constraints._seg_distance(circ, (0.05, 0.025)) == pytest.approx(0.01)
+
+
+def test_dxf_extent_reads_header(tmp_path):
+    f = tmp_path / "flat.dxf"
+    f.write_text("0\nSECTION\n2\nHEADER\n9\n$EXTMIN\n10\n-1.5\n20\n2.0\n30\n0.0\n"
+                 "9\n$EXTMAX\n10\n98.5\n20\n85.712\n30\n0.0\n0\nENDSEC\n", encoding="utf-8")
+    assert reference_geometry.ReferenceGeometryOperations._dxf_extent(str(f)) == {
+        "flat_width_mm": 100.0, "flat_height_mm": 83.712}
+
+
+def test_addin_lookup_by_title_and_alias(monkeypatch):
+    regs = [{"title": "SOLIDWORKS Visualize", "clsid": "{A}", "dll": "v.dll", "description": ""},
+            {"title": "SolidWorks Flow Simulation 2025", "clsid": "{B}", "dll": "f.dll", "description": ""},
+            {"title": "SOLIDWORKS Plastics", "clsid": "{C}", "dll": "p.dll", "description": ""}]
+    monkeypatch.setattr("solidworks_mcp.core.capabilities.discover_registered_addins", lambda: regs)
+    assert diagnostics._match_registered_addin("visualize")[0]["clsid"] == "{A}"
+    assert diagnostics._match_registered_addin("CFD")[0]["clsid"] == "{B}"
+    hit, hint = diagnostics._match_registered_addin("nonexistent")
+    assert hit is None and "SOLIDWORKS Plastics" in hint
+    assert "photoview" in diagnostics.RETIRED_ADDINS and "photoview" not in diagnostics.KNOWN_ADDINS
+
+
+def test_context_file_found_in_any_subfolder_but_not_a_stray_claude_md(tmp_path, monkeypatch):
+    from solidworks_mcp.core import fs_policy
+    monkeypatch.setattr(fs_policy, "_GLOBAL_FS_POLICY", fs_policy.FileSystemPolicy(allowed_roots=[str(tmp_path)]))
+    (tmp_path / "code").mkdir()
+    (tmp_path / "code" / "CLAUDE.md").write_text("# repo notes", encoding="utf-8")
+    assert project.find_context_file(str(tmp_path)) is None
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "AGENT_CONTEXT.md").write_text("# ctx", encoding="utf-8")
+    assert project.find_context_file(str(tmp_path)).endswith("AGENT_CONTEXT.md")
+
+
+@pytest.mark.parametrize("tool,args", [
+    ("add_sketch_relation", {"relation": "coincident", "entities": [{"point": [0, 0]}, "origin"]}),
+    ("add_sketch_dimension", {"kind": "diameter", "entities": [{"segment": [10, 0]}], "value": 12}),
+    ("fully_define_sketch", {}),
+    ("create_reference_plane", {"mode": "angle", "references": [{"plane": "Top"}, {"edge": [50, 0, 0]}], "angle": 30}),
+    ("measure_entities", {"entities": [{"face": [0, 1, 2]}, {"feature": "Axis1"}]}),
+    ("export_flat_pattern_dxf", {"filepath": "C:/x/flat.dxf"}),
+    ("add_drawing_view", {"parent_view": "Drawing View1", "x": 250, "y": 120}),
+    ("create_drawing_from_model", {"x": 100, "y": 120, "unit": "mm"}),
+    ("create_hole_wizard", {"size": "M6", "point": [45, 25, 20]}),
+    ("create_sketch", {"plane_name": "Plane1"}),
+])
+def test_new_arguments_pass_schema(tool, args):
+    assert server._validate_tool_arguments(tool, args) is None
+
+
+@pytest.mark.parametrize("tool,args", [
+    ("add_sketch_relation", {"relation": "glue", "entities": [{"point": [0, 0]}]}),
+    ("add_sketch_relation", {"relation": "fix", "entities": [{"point": [0, 0], "segment": [1, 1]}]}),
+    ("create_reference_plane", {"references": [{"face": [0, 1]}]}),
+    ("measure_entities", {"entities": [{"plane": "Top"}, {"plane": "Front"}, {"plane": "Right"}]}),
+])
+def test_bad_arguments_rejected_by_schema(tool, args):
+    assert server._validate_tool_arguments(tool, args)
+
+
+def test_drawing_unit_is_not_auto_filled():
+    from solidworks_mcp.tool_schemas import length_unit_arguments
+    assert "unit" not in length_unit_arguments("create_drawing_from_model")  # x/y stay metres by default
+    assert "unit" in length_unit_arguments("add_drawing_view")

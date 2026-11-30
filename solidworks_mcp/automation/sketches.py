@@ -93,11 +93,17 @@ class SketchOperations:
             }
             plane_key = (plane or "").strip().lower()
             if plane_key not in plane_map:
-                return self._result(
-                    False,
-                    f"Invalid plane '{plane}'. Valid planes are: Front (XY), Top (XZ), Right (YZ)",
-                    SwErrors.swInvalidParameter,
-                )
+                # A named reference plane (e.g. 'Plane1' from create_reference_plane).
+                doc.ClearSelection2(True)
+                if plane and doc.Extension.SelectByID2(str(plane).strip(), "PLANE", 0, 0, 0, False, 0, empty_callout, 0):
+                    plane_map[plane_key] = str(plane).strip()
+                else:
+                    return self._result(
+                        False,
+                        f"Invalid plane '{plane}'. Use Front (XY), Top (XZ), Right (YZ) or the name of a reference "
+                        "plane in the model (plane_name).",
+                        SwErrors.swInvalidParameter,
+                    )
             plane_name = plane_map[plane_key]
             target_plane_label = plane_name
 

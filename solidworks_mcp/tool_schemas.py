@@ -17,6 +17,42 @@ _NON_LENGTH_UNIT_TOOLS = {"add_study_load", "set_units", "drive_kinematic_motion
 _LENGTH_UNIT_HINT = "Length unit (mm, inch, m, cm). Defaults to the unit chosen with set_units (mm initially)."
 
 
+_SKETCH_RELATIONS = ("coincident", "horizontal", "vertical", "tangent", "concentric", "coradial", "equal",
+                     "parallel", "perpendicular", "collinear", "midpoint", "symmetric", "fix", "merge")
+_SKETCH_ENTITIES: Dict[str, Any] = {
+    "type": "array",
+    "minItems": 1,
+    "maxItems": 4,
+    "description": ("Sketch entities, picked by position: {\"point\": [x, y]} = the sketch point (end point, centre) "
+                    "there; {\"segment\": [x, y]} = the line/arc/circle passing nearest (within 0.5 mm); \"origin\" = "
+                    "the model origin. [x, y] is sketch-local, [x, y, z] a world point on the sketch plane. For "
+                    "symmetric, list the two entities then the centreline."),
+    "items": {
+        "oneOf": [
+            {"type": "string", "enum": ["origin"]},
+            {"type": "object", "properties": {"point": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 3}},
+             "required": ["point"], "additionalProperties": False},
+            {"type": "object", "properties": {"segment": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 3}},
+             "required": ["segment"], "additionalProperties": False},
+        ]
+    },
+}
+
+
+_MODEL_REF: Dict[str, Any] = {
+    "oneOf": [
+        {"type": "object", "properties": {k: {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3}},
+         "required": [k], "additionalProperties": False}
+        for k in ("face", "edge", "vertex")
+    ] + [
+        {"type": "object", "properties": {k: {"type": "string"}}, "required": [k], "additionalProperties": False}
+        for k in ("plane", "feature")
+    ]
+}
+_MODEL_REF_HINT = ("{\"face\" | \"edge\" | \"vertex\": [x, y, z]} = the entity at that world point; {\"plane\": \"Front\"} "
+                   "= a standard or named plane; {\"feature\": \"Axis1\"} = any named feature")
+
+
 def _WORLD_POINT(description: str) -> Dict[str, Any]:
     """Schema of a world/model point [x, y, z] accepted by the sketch draw tools."""
     return {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3,
@@ -283,6 +319,10 @@ def _build_tools() -> List[Tool]:
                         "enum": ["Front", "Top", "Right", "XY", "XZ", "YZ"],
                         "default": "Front",
                         "description": "Plane to sketch on (Front/XY, Top/XZ, Right/YZ)"
+                    },
+                    "plane_name": {
+                        "type": "string",
+                        "description": "A named reference plane in the model instead of `plane`, e.g. 'Plane1' from create_reference_plane"
                     },
                     "offset": {
                         "type": "number",
@@ -765,7 +805,121 @@ def _build_tools() -> List[Tool]:
             description="Get diagnostic info: active sketch state, sketch count, sketch names in feature tree.",
             inputSchema={"type": "object", "properties": {}, "required": []}
         ),
-        
+        Tool(
+            name="add_sketch_relation",
+            description=("Add a geometric relation between entities of the sketch being edited. The draw_* tools add "
+                         "no relations or dimensions, so use this (with add_sketch_dimension or fully_define_sketch) "
+                         "to make a sketch fully defined and parametric. Returns sketch_status "
+                         "(under_defined / fully_defined / over_defined)."),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "relation": {"type": "string", "enum": list(_SKETCH_RELATIONS),
+                                 "description": "Relation to add"},
+                    "entities": _SKETCH_ENTITIES,
+                    "unit": {"type": "string", "enum": ["mm", "inch", "m", "cm"], "description": _LENGTH_UNIT_HINT},
+                },
+                "required": ["relation", "entities"],
+                "additionalProperties": False,
+            }
+        ),
+        Tool(
+            name="add_sketch_dimension",
+            description=("Add a driving dimension to entities of the sketch being edited, optionally setting its value "
+                         "(geometry moves to match). kind: smart (length of a line, distance between two entities), "
+                         "horizontal / vertical (distance between two points or a point and the origin, or the "
+                         "extent of one line), diameter / radius (one circle or arc), angle (two lines, degrees). The "
+                         "result's name (e.g. 'D3@Sketch1') works with set_dimension and the interactive studio. A "
+                         "dimension that would over-define the sketch is not kept."),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "kind": {"type": "string", "enum": ["smart", "horizontal", "vertical", "diameter", "radius", "angle"],
+                             "default": "smart"},
+                    "entities": _SKETCH_ENTITIES,
+                    "value": {"type": "number", "description": "Value to drive the dimension to (length unit, or degrees for angle)"},
+                    "text_at": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 3,
+                                "description": "Where to put the dimension text ([x, y] sketch or [x, y, z] world); default beside the entities"},
+                    "unit": {"type": "string", "enum": ["mm", "inch", "m", "cm"], "description": _LENGTH_UNIT_HINT},
+                },
+                "required": ["entities"],
+                "additionalProperties": False,
+            }
+        ),
+        Tool(
+            name="create_reference_plane",
+            description=("Create a reference plane. mode 'offset': parallel to a plane/planar face at distance (flip for "
+                         "the other side); 'angle': through an edge/axis (2nd reference) at angle degrees to a plane/face "
+                         "(1st); 'midplane': midway between two parallel planes/faces; 'three_point': through three "
+                         "vertices; 'perpendicular': normal to an edge (1st) through a vertex on it (2nd). Returns "
+                         "feature_name, origin_mm and normal; sketch on it with create_sketch {plane_name: <feature_name>}."),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "mode": {"type": "string", "enum": ["offset", "angle", "midplane", "three_point", "perpendicular"],
+                             "default": "offset"},
+                    "references": {"type": "array", "items": _MODEL_REF, "minItems": 1, "maxItems": 3,
+                                   "description": _MODEL_REF_HINT},
+                    "distance": {"type": "number", "default": 0.0, "description": "mode offset: distance"},
+                    "angle": {"type": "number", "default": 0.0, "description": "mode angle: degrees"},
+                    "flip": {"type": "boolean", "default": False, "description": "Put the plane on the other side"},
+                    "name": {"type": "string", "description": "Optional feature name"},
+                    "unit": {"type": "string", "enum": ["mm", "inch", "m", "cm"], "description": _LENGTH_UNIT_HINT},
+                },
+                "required": ["references"],
+                "additionalProperties": False,
+            }
+        ),
+        Tool(
+            name="measure_entities",
+            description=("Measure one or two model entities with SolidWorks Measure: minimum distance, centre distance, "
+                         "normal distance, dX/dY/dZ, angle, and for a single entity its length, area, diameter or "
+                         "radius. Without entities it measures the current selection."),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "entities": {"type": "array", "items": _MODEL_REF, "minItems": 1, "maxItems": 2,
+                                 "description": _MODEL_REF_HINT},
+                    "unit": {"type": "string", "enum": ["mm", "inch", "m", "cm"], "description": _LENGTH_UNIT_HINT},
+                },
+                "required": [],
+                "additionalProperties": False,
+            }
+        ),
+        Tool(
+            name="export_flat_pattern_dxf",
+            description=("Export the flat pattern of the active (saved) sheet-metal part to DXF or DWG for laser/plasma "
+                         "cutting (IPartDoc.ExportToDWG2), with bend lines by default. Returns the flat size read "
+                         "from the file."),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "filepath": {"type": "string", "description": "Output .dxf or .dwg path"},
+                    "bend_lines": {"type": "boolean", "default": True},
+                    "sketches": {"type": "boolean", "default": False, "description": "Include sketches"},
+                    "forming_tools": {"type": "boolean", "default": False},
+                },
+                "required": ["filepath"],
+                "additionalProperties": False,
+            }
+        ),
+        Tool(
+            name="fully_define_sketch",
+            description=("Fully define the sketch being edited: SolidWorks Fully Define Sketch adds the missing "
+                         "relations and dimensions, then the profile is tied to the origin (horizontal + vertical "
+                         "dimensions to the sketch point nearest it). Returns the sketch dimensions, which set_dimension "
+                         "and show_interactive_studio can drive."),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "anchor_to_origin": {"type": "boolean", "default": True,
+                                         "description": "Tie a still-floating profile to the origin"},
+                },
+                "required": [],
+                "additionalProperties": False,
+            }
+        ),
+
         # Utility Tools
         Tool(
             name="set_units",

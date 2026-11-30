@@ -22,23 +22,25 @@ provides.
 
 | Tool | Sheet coordinates in |
 | :--- | :--- |
-| `create_drawing_from_model` `x`, `y` | **metres** (A3 is 0.420 × 0.297) |
-| `create_section_view`, `add_drawing_dimension`, `insert_bom_table` `x`, `y` | the call's `unit`, default mm |
+| `create_drawing_from_model` `x`, `y` | **metres** (A3 is 0.420 × 0.297), or pass `"unit": "mm"` |
+| `add_drawing_view`, `create_section_view`, `add_drawing_dimension`, `insert_bom_table` `x`, `y` | the call's `unit`, default mm |
 
-Passing millimetres to `create_drawing_from_model` puts the view far off the sheet.
+Passing millimetres to `create_drawing_from_model` without `"unit": "mm"` puts the view far off the sheet.
 
 ## Workflow
 
 1. **Save the model first.** `create_drawing_from_model` needs a file on disk; it opens the model and links
    the view to it.
 2. `create_drawing_from_model` creates the sheet (`paper_size`) and the first view. Pick `view_name` from
-   `*Front`, `*Top`, `*Right`, `*Isometric`.
-3. **Layout (third-angle, ISO/ASME):**
-   - Front view lower left.
-   - Top view directly above it (same x).
-   - Right view directly to its right (same y).
-   - Isometric upper right.
-   - Keep everything clear of the title block in the lower right (roughly x > 180 mm, y < 60 mm on A4).
+   `*Front`, `*Top`, `*Right`, `*Isometric`. The result's `view_name` is the drawing view's own name
+   (`"Drawing View1"`), which later calls take as `parent_view`.
+3. **Layout (third-angle, ISO/ASME)** with `add_drawing_view`:
+   - Front view lower left (the first view).
+   - Top view directly above it (same x): `add_drawing_view {"parent_view": "Drawing View1", "x": <same x>, "y": <higher>}`.
+   - Right view directly to its right (same y): `add_drawing_view {"parent_view": "Drawing View1", "x": <further right>, "y": <same y>}`.
+   - Isometric upper right: `add_drawing_view {"view_type": "model", "orientation": "*Isometric", "x": ..., "y": ...}`.
+   - Keep everything on the sheet and clear of the title block in the lower right (roughly x > 180 mm,
+     y < 60 mm on A4).
 4. `create_section_view` through the symmetry plane or the cavity you need to show. It requires `x`, `y`
    for the new view. `parent_view` takes a name such as `"Drawing View1"` (from the
    `create_drawing_from_model` result), and `line_x1…line_y2` give the cut line.
@@ -60,6 +62,8 @@ Passing millimetres to `create_drawing_from_model` puts the view far off the she
 ```json
 save_document {"filepath": "C:/Projects/Gearbox_Assembly.sldasm"}
 create_drawing_from_model {"model_path": "C:/Projects/Gearbox_Assembly.sldasm", "view_name": "*Front", "x": 0.15, "y": 0.135, "paper_size": "A3"}
+add_drawing_view {"parent_view": "Drawing View1", "x": 150.0, "y": 230.0}
+add_drawing_view {"view_type": "model", "orientation": "*Isometric", "x": 330.0, "y": 220.0}
 create_section_view {"x": 280.0, "y": 135.0, "section_label": "A", "parent_view": "Drawing View1", "line_x1": 150.0, "line_y1": 50.0, "line_x2": 150.0, "line_y2": 220.0}
 import_model_items {"all_views": true}
 insert_bom_table {"x": 380.0, "y": 280.0, "bom_type": "parts_only", "anchor_type": 2}

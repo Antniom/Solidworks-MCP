@@ -267,7 +267,7 @@ def _create_sketch(arguments: dict) -> Dict[str, Any]:
     if point is not None:
         return sw_automation.create_sketch_on_face(x=point[0], y=point[1], z=point[2], unit=arguments.get("unit"))
     return sw_automation.create_sketch(
-        plane=arguments.get("plane", "Front"),
+        plane=arguments.get("plane_name") or arguments.get("plane", "Front"),
         offset=arguments.get("offset", 0.0),
         face_index=arguments.get("face_index"),
         unit=arguments.get("unit"),
@@ -849,6 +849,12 @@ _TOOL_HANDLERS: Dict[str, Callable[[dict], Dict[str, Any]]] = {
     'check_interference': _auto('check_interference', ('treat_coincidence_as_interference', False)),
     'list_components': _auto('list_components'),
     'create_drawing_from_model': _auto('create_drawing_from_model', 'model_path', ('view_name', '*Isometric'), ('x', 0.1), ('y', 0.1), ('paper_size', 'A4'), 'unit'),
+    'add_sketch_relation': _auto('add_sketch_relation', ('relation', ''), ('entities', []), 'unit'),
+    'add_sketch_dimension': _auto('add_sketch_dimension', ('kind', 'smart'), ('entities', []), 'value', 'text_at', 'unit'),
+    'fully_define_sketch': _auto('fully_define_sketch', ('anchor_to_origin', True)),
+    'create_reference_plane': _auto('create_reference_plane', ('mode', 'offset'), ('references', []), ('distance', 0.0), ('angle', 0.0), ('flip', False), 'name', 'unit'),
+    'measure_entities': _auto('measure_entities', 'entities', 'unit'),
+    'export_flat_pattern_dxf': _auto('export_flat_pattern_dxf', ('filepath', ''), ('bend_lines', True), ('sketches', False), ('forming_tools', False)),
     'add_drawing_view': _auto('add_drawing_view', ('view_type', 'projected'), 'parent_view', ('orientation', '*Isometric'), ('x', 250.0), ('y', 150.0), 'model_path', ('unit', 'mm')),
     'export_drawing': _auto('export_drawing', ('filepath', ''), ('format', 'pdf')),
     'import_model_items': _auto('import_model_items', ('option', 1), ('types', 1), ('all_views', True), ('duplicate_dims', False), ('hidden_feature_dims', False), ('use_placement_in_sketch', True)),

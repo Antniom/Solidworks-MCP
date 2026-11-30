@@ -3,7 +3,7 @@
 Design in SolidWorks by talking to Claude. SolidCADWorks connects Claude to the SolidWorks running on your
 Windows PC, so you can ask for a part, an assembly, a drawing or a stress check and watch it being built.
 
-It bundles a local MCP connector (about 80 SolidWorks tools) with twelve skills that teach Claude standard
+It bundles a local MCP connector (about 100 SolidWorks tools) with twelve skills that teach Claude standard
 mechanical-engineering workflows, plus an interactive studio for adjusting dimensions with sliders.
 
 ## What you can ask for

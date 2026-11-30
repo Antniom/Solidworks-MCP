@@ -56,6 +56,9 @@ wrong way, shows up here first.
 - `verify_model {"expected_dx": 120, "expected_dy": 80, "expected_dz": 35, "expected_bodies": 1, "tolerance_mm": 0.2}`
   checks the final size.
 - `list_topology {"kind": "bodies"}` lists each body with its box and volume.
+- `measure_entities {"entities": [{"face": [0, 25, 10]}, {"face": [100, 25, 10]}]}` measures distances and
+  angles between two faces, edges, vertices, planes (`{"plane": "Top"}`) or features (`{"feature": "Axis1"}`),
+  or the length / area / diameter of one entity.
 
 ## Sketches
 
@@ -74,6 +77,18 @@ wrong way, shows up here first.
 - `draw_closed_profile {"points": [[x, y], ...]}` handles straight-edged outlines only. Arcs need `draw_arc`.
 - Use true circles and arcs, never chains of short lines. Faceted profiles can't be found by
   `surface_type: "cylinder"` selection, break fillets and Hole Wizard placement, and machine badly.
+- **Parametric sketches.** The draw tools add no relations or dimensions, so a sketch is under-defined and
+  only feature dimensions can be changed later. When the user will edit sizes (or asks for a fully defined
+  sketch), before closing the sketch either:
+  - `fully_define_sketch {}`: SolidWorks Fully Define plus dimensions tying the profile to the origin; or
+  - `add_sketch_dimension {"kind": "horizontal", "entities": [{"segment": [50, 0]}], "value": 100}` and
+    `add_sketch_relation {"relation": "coincident", "entities": [{"point": [0, 0]}, "origin"]}` for chosen
+    dimensions (design intent). Entities are picked by sketch x/y: `point` = an end point or centre,
+    `segment` = the line/arc/circle through that spot.
+  The results report `sketch_status`; the dimension names (`D1@Sketch1`) work with `set_dimension` and
+  the interactive studio.
+- `create_reference_plane` makes offset, angled, mid- and three-point planes from faces, edges, vertices or
+  planes; sketch on one with `create_sketch {"plane_name": "Plane1"}`.
 
 ## Features
 
@@ -95,13 +110,14 @@ wrong way, shows up here first.
   - **Circular:** `num1`, `angle`, `equal_spacing`.
   - **Mirror:** with `feature_name` it mirrors those features; without it, all bodies are mirrored and merged
     (`merge: false` keeps the copy separate). Model half of a symmetric part, then mirror.
-- **Holes:** for a standard fastener size, use `create_hole_wizard`. It places the hole at the last point
-  picked on a planar face, so first call `select {"by": "point", "target_type": "face", "point": [x, y, z]}`.
-  The fastener comes from `standard` + `hole_type`; `fastener_type` is ignored. The feature is named
-  like "CBORE for M6 Hex Socket Head Cap Screw1": take the name from the result before patterning it.
+- **Holes:** for a standard fastener size, use `create_hole_wizard {"size": "M6", "point": [x, y, z]}` with the
+  hole centre on a planar face (or select that point first with `select {"by": "point", "target_type": "face"}`).
+  Check `hole_center_mm` in the result. The fastener comes from `standard` + `hole_type`; `fastener_type` is
+  ignored. The feature is named like "CBORE for M6 Hex Socket Head Cap Screw1": take the name from the
+  result before patterning it.
   A circular pattern uses a pre-selected axis, otherwise the largest cylindrical face.
   `hole_linear` places a plain or tapped hole by distances from two reference faces. Its arguments are
-  always millimetres, and `depth: 0` means through all.
+  always millimetres, and `depth: 0` means through all. It returns `feature_names` (hole, then counterbore).
 - `fillet_edges` / `chamfer_edges` act on the current selection. A `select` that matches nothing clears the
   selection, so the fillet then fails instead of acting on stale edges. Check `total_selection_count` in the
   select result before a multi-edge fillet.
@@ -146,6 +162,8 @@ millimetres regardless: `hole_linear`, `verify_model`, `select` by centroid, and
    - Where flanges on neighbouring edges meet at a corner, pass `end_offsets: [low, high]` (mm).
    - `plain_wall: true` builds a wall without a bend.
 4. Sketch cut-outs on a face, then `sheet_metal_cut {"through_all": true}`.
+5. Save the part, then `export_flat_pattern_dxf {"filepath": "C:/.../Bracket_flat.dxf"}` for laser or plasma
+   cutting (bend lines included); the result gives the flat size.
 
 Not supported: hem, miter flange, form tools. Don't model a sheet-metal enclosure by pocketing a solid
 block; use these tools or `create_shell`. Check bend radii and hole-to-bend distances with `solidworks-dfm`.

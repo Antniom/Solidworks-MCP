@@ -20,13 +20,16 @@ from .drawings import DrawingOperations
 from .simulation import SimulationOperations
 from .diagnostics import DiagnosticOperations
 from .sheet_metal import SheetMetalOperations
+from .sketch_constraints import SketchConstraintOperations
+from .reference_geometry import ReferenceGeometryOperations
 
 
-class SolidWorksAutomation(_BaseAutomation, DocumentOperations, 
+class SolidWorksAutomation(_BaseAutomation, DocumentOperations,
                            SketchOperations, FeatureOperations,
                            InspectionOperations, AssemblyOperations,
                            DrawingOperations, SimulationOperations,
-                           DiagnosticOperations, SheetMetalOperations):
+                           DiagnosticOperations, SheetMetalOperations,
+                           SketchConstraintOperations, ReferenceGeometryOperations):
     """
     Complete SolidWorks automation class
     
@@ -59,4 +62,6 @@ __all__ = [
     "SimulationOperations",
     "DiagnosticOperations",
     "SheetMetalOperations",
+    "SketchConstraintOperations",
+    "ReferenceGeometryOperations",
 ]
