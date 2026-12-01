@@ -362,9 +362,16 @@ class InspectionOperations:
             def _is_blank(path: str) -> bool:
                 try:
                     from PIL import Image
+                    # Blank = one colour (the background) fills practically the whole image. Counting
+                    # colours alone failed on flat-shaded orthographic views of a single-colour part,
+                    # which legitimately have just two colours (MCP-064).
                     with Image.open(path) as im:
-                        colours = im.convert("RGB").getcolors(maxcolors=4)
-                    return colours is not None and len(colours) <= 2
+                        rgb = im.convert("RGB")
+                        total = rgb.width * rgb.height
+                        colours = rgb.getcolors(maxcolors=total)
+                    if not colours or not total:
+                        return False
+                    return max(c for c, _ in colours) / float(total) >= 0.995
                 except Exception:
                     return False
 
