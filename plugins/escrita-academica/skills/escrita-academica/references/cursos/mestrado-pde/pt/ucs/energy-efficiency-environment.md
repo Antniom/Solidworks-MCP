@@ -2,7 +2,7 @@
 
 **Slug:** `energy-efficiency-environment` · **Período:** 2.º semestre · **ECTS:** 5 · **Duração:** 45 h
 **Template Word:** `assets/templates/institucional/Modelo_dissertacao_relatorio_projeto_PT.docx`, adaptada a relatório de UC (ver `SKILL.md`, Passo 5 e `curso.md`)
-**Géneros a ler em `references/shared/pt/generos-base.md`:** G1. G1 integralmente (base institucional por omissão).
+**Géneros a ler em `references/shared/pt/generos-base.md`:** G1, integralmente (base institucional por omissão).
 
 ## Contributo para o Trabalho Global
 Tarefas que a UC habilita no âmbito do Trabalho Global (fonte: página oficial do curso). O relatório da UC deve cobri-las, usando o produto do estudante como fio condutor.
@@ -41,7 +41,7 @@ Sugestão a partir da template e das tarefas acima; o enunciado do docente preva
 - Medidas de otimização quantificadas (poupança esperada) ou identificadas como não quantificadas; sem adjetivação promocional.
 
 ## Checklist rápido — Eficiência Energética e Ambiente
-1. Aplicados os géneros G1 (checklists respetivos em `references/shared/pt/generos-base.md`)?
+1. Aplicado o género G1 (checklist em `references/shared/pt/generos-base.md`)?
 2. Registo impessoal; 1.ª pessoa só onde `references/shared/pt/guia-geral.md` o permite?
 3. A estrutura cobre as tarefas do Trabalho Global desta UC?
 4. Ajustes específicos desta UC (secção acima) aplicados?

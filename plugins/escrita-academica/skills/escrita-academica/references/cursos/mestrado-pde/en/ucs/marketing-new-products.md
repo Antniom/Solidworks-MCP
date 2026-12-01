@@ -2,7 +2,7 @@
 
 **Slug:** `marketing-new-products` · **Period:** 1st semester · **ECTS:** 5 · **Length:** 45 h
 **Word template:** `assets/templates/institucional/Modelo_dissertacao_relatorio_projeto_EN.docx`, adapted to a UC report (see `SKILL.md`, Step 5 and `curso.md`)
-**Genres to read in `references/shared/en/base-genres.md`:** G1. G1 in full (institutional base by default).
+**Genres to read in `references/shared/en/base-genres.md`:** G1, in full (institutional base by default).
 
 ## Contribution to the Global Work
 Tasks the UC enables within the Global Work (source: the programme's official page). The UC report must cover them, using the student's product as the thread.
@@ -60,7 +60,7 @@ A suggestion drawn from the template and the tasks above; the lecturer's brief p
 - *SWOT* and *marketing mix* in italics on first use; no slogans and no commercial wording.
 
 ## Quick checklist — Marketing of New Products
-1. Genres G1 applied (their checklists are in `references/shared/en/base-genres.md`)?
+1. Genre G1 applied (its checklist is in `references/shared/en/base-genres.md`)?
 2. Impersonal register; first person only where `references/shared/en/general-guide.md` allows it?
 3. Does the structure cover this UC's Global Work tasks?
 4. UC-specific adjustments (section above) applied?

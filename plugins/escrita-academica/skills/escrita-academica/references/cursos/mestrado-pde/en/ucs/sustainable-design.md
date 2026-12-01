@@ -2,7 +2,7 @@
 
 **Slug:** `sustainable-design` · **Period:** 1st semester · **ECTS:** 5 · **Length:** 45 h
 **Word template:** `assets/templates/mestrado-pde/SD_Template_EN.docx` (extended abstract/article). Do **not** use the institutional report templates: the UC template overrides `references/shared/en/general-guide.md` §4 for all formatting.
-**Genres to read in `references/shared/en/base-genres.md`:** G1. G1 in full (institutional base by default).
+**Genres to read in `references/shared/en/base-genres.md`:** G1, in full (institutional base by default).
 
 ## Contribution to the Global Work
 Tasks the UC enables within the Global Work (source: the programme's official page). The UC report must cover them, using the student's product as the thread.
@@ -56,7 +56,7 @@ There is no cover, title page, Originality statement, Contents or lists of figur
 - **Known glitches in `SD_Template_EN.docx`, do not copy them:** the subsection title placeholder reads "Caption" (it should be a subsection title), the table caption reads "Table1Example" and the figure caption "Figure1–" (missing spaces around the separator), and the equation explanation reads "where ε It is the volumetric extent". Use "Table 1 – ..." and "Figure 1 – ...", and write the explanation normally.
 
 ## Quick checklist — Sustainable Design
-1. Genres G1 applied (their checklists are in `references/shared/en/base-genres.md`)?
+1. Genre G1 applied (its checklist is in `references/shared/en/base-genres.md`)?
 2. Impersonal register; first person only where `references/shared/en/general-guide.md` allows it?
 3. Does the structure cover this UC's Global Work tasks?
 4. UC-specific adjustments (section above) applied?

@@ -2,7 +2,7 @@
 
 **Slug:** `dissertation-project` · **Período:** Anual (2.º ano) · **ECTS:** 60 (partilhados com Estágio) · **Duração:** —
 **Template Word:** `assets/templates/institucional/Modelo_dissertacao_relatorio_projeto_PT.docx`
-**Géneros a ler em `references/shared/pt/generos-base.md`:** G1. G1 integralmente (base institucional por omissão).
+**Géneros a ler em `references/shared/pt/generos-base.md`:** G1, integralmente (base institucional por omissão).
 
 ## Enquadramento
 Duas das três opções do 2.º ano (Projeto ou Dissertação, ao lado do Estágio), com 60 ECTS anuais. Estrutura vinda da template de dissertação/relatório de projeto.
@@ -38,7 +38,7 @@ Estrutura da template institucional.
 - Capa e Originalidade: preencher "Mestrado em Engenharia da Conceção e Desenvolvimento do Produto"; escolher "Dissertação" ou "Trabalho de Projeto" (e a forma feminina/masculina correspondente no texto de Originalidade); indicar orientador e, se existir, coorientador.
 
 ## Checklist rápido — Dissertação / Trabalho de Projeto
-1. Aplicados os géneros G1 (checklists respetivos em `references/shared/pt/generos-base.md`)?
+1. Aplicado o género G1 (checklist em `references/shared/pt/generos-base.md`)?
 2. Registo impessoal; 1.ª pessoa só onde `references/shared/pt/guia-geral.md` o permite?
 3. Todas as secções obrigatórias da template presentes, na ordem certa?
 4. Ajustes específicos desta UC (secção acima) aplicados?

@@ -2,7 +2,7 @@
 
 **Slug:** `dissertation-project` · **Period:** Annual (2nd year) · **ECTS:** 60 (shared with Internship) · **Length:** —
 **Word template:** `assets/templates/institucional/Modelo_dissertacao_relatorio_projeto_EN.docx`
-**Genres to read in `references/shared/en/base-genres.md`:** G1. G1 in full (institutional base by default).
+**Genres to read in `references/shared/en/base-genres.md`:** G1, in full (institutional base by default).
 
 ## Framework
 Two of the three options of the 2nd year (Project or Dissertation, next to the Internship), with 60 ECTS per year. Structure comes from the dissertation/project report template.
@@ -38,7 +38,7 @@ Structure of the institutional template.
 - Cover and Originalidade: fill in "Master in Product Design Engineering"; choose "Dissertation" or "Project Report"; state the supervisor and, if any, the co-supervisor.
 
 ## Quick checklist — Dissertation / Project Work
-1. Genres G1 applied (their checklists are in `references/shared/en/base-genres.md`)?
+1. Genre G1 applied (its checklist is in `references/shared/en/base-genres.md`)?
 2. Impersonal register; first person only where `references/shared/en/general-guide.md` allows it?
 3. All mandatory sections of the template present, in the right order?
 4. UC-specific adjustments (section above) applied?

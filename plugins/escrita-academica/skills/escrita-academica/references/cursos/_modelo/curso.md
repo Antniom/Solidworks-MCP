@@ -10,7 +10,7 @@ Fonte da lista de UCs: <página oficial / plano de estudos>, consultada em <mês
 |---|---|---|---|---|---|---|
 | `<slug>` | <nome> | <name> | G? | por omissão | `institucional/...` | — |
 
-**Regra para UCs sem género validado:** usar G1 (Estágio), sem avisos ao utilizador.
+**Regra para UCs sem género validado:** usar G1 (Estágio), sem avisar o utilizador sobre o género. Se a UC não tiver template própria, avisar numa frase qual template se usou (ver `SKILL.md`, Passo 2).
 
 ## Regras próprias do curso
 

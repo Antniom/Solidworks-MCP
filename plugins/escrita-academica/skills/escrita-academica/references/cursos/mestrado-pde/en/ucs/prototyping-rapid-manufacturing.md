@@ -3,7 +3,7 @@
 **Slug:** `prototyping-rapid-manufacturing` · **Period:** 2nd semester · **ECTS:** 5 · **Length:** 45 h
 **Word template:** `assets/templates/institucional/Modelo_dissertacao_relatorio_projeto_EN.docx`, adapted to a UC report (see `SKILL.md`, Step 5 and `curso.md`)
 **Status:** genre inherited from *Advanced Manufacturing Processes (a technical note on 3D-printing prototyping)*, validated on a real report. Follow without reservations.
-**Genres to read in `references/shared/en/base-genres.md`:** G2. G2 in full.
+**Genres to read in `references/shared/en/base-genres.md`:** G2, in full.
 
 ## Contribution to the Global Work
 Tasks the UC enables within the Global Work (source: the programme's official page). The UC report must cover them, using the student's product as the thread.
@@ -47,7 +47,7 @@ A suggestion drawn from the template and the tasks above; the lecturer's brief p
 - Inline [n] citations + final list (G2). Section numbering follows the template.
 
 ## Quick checklist — Prototyping and Rapid Manufacturing
-1. Genres G2 applied (their checklists are in `references/shared/en/base-genres.md`)?
+1. Genre G2 applied (its checklist is in `references/shared/en/base-genres.md`)?
 2. Impersonal register; first person only where `references/shared/en/general-guide.md` allows it?
 3. Does the structure cover this UC's Global Work tasks?
 4. UC-specific adjustments (section above) applied?

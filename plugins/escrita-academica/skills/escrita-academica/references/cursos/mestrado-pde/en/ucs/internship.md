@@ -3,7 +3,7 @@
 **Slug:** `internship` · **Period:** Annual (2nd year) · **ECTS:** 60 (shared with Project and Dissertation) · **Length:** —
 **Word template:** `assets/templates/institucional/Modelo_relatorio_estagio_EN.docx`
 **Status:** Validated (genre G1, from a real, reviewed and approved internship report). Follow without reservations.
-**Genres to read in `references/shared/en/base-genres.md`:** G1. G1 in full (institutional internship report).
+**Genres to read in `references/shared/en/base-genres.md`:** G1, in full (institutional internship report).
 
 ## Framework
 One of the three options of the 2nd year (Internship, Project or Dissertation), with 60 ECTS per year; the internship is professional in nature and regulated by the institution. Chapter structure comes from the template.
@@ -41,7 +41,7 @@ Structure of the institutional template.
 - Cover and Originality: keep only the Master line (remove the TeSP and Undergraduate lines) and the name **Master in Product Design Engineering**.
 
 ## Quick checklist — Internship
-1. Genres G1 applied (their checklists are in `references/shared/en/base-genres.md`)?
+1. Genre G1 applied (its checklist is in `references/shared/en/base-genres.md`)?
 2. Impersonal register; first person only where `references/shared/en/general-guide.md` allows it?
 3. All mandatory sections of the template present, in the right order?
 4. UC-specific adjustments (section above) applied?

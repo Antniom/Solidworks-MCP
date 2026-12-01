@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: corrige-paragrafo-sem-perguntas
+expected_outcome: |
+  The corrected paragraph comes back straight away, in Portuguese (PT-PT), with no questions asked first.
+  It is impersonal (no "nós"/"utilizámos"), has no em dash, no "Além disso", "é importante notar" or "Em resumo",
+  and no brochure adjective such as "crucial" without a fact behind it. The meaning (SolidWorks model, interference check) is kept.

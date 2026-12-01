@@ -1,0 +1,7 @@
+schema_version: "1.1"
+name: om2-relatorio-usa-template-estagio
+expected_outcome: |
+  A .docx report built from institucional/Modelo_relatorio_estagio_PT.docx (OM2 has no template of its own), never from
+  Modelo_relatorio_OM1.docx. The cover keeps only "Licenciatura em Engenharia Mecânica" and names the school as
+  Escola de Tecnologia e Gestão da Universidade de Leiria e Oeste. The text follows G6 (catalogue-based sizing), impersonal.
+  The reply tells the user in one sentence that the Estágio template was used because OM2 has no specific one.

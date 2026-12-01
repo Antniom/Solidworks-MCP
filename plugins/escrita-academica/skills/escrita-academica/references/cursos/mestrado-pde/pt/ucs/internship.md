@@ -3,7 +3,7 @@
 **Slug:** `internship` · **Período:** Anual (2.º ano) · **ECTS:** 60 (partilhados com Projeto e Dissertação) · **Duração:** —
 **Template Word:** `assets/templates/institucional/Modelo_relatorio_estagio_PT.docx`
 **Estado:** Validada (género G1, a partir de um relatório real de estágio, revisto e aprovado). Seguir sem reservas.
-**Géneros a ler em `references/shared/pt/generos-base.md`:** G1. G1 integralmente (relatório institucional de estágio).
+**Géneros a ler em `references/shared/pt/generos-base.md`:** G1, integralmente (relatório institucional de estágio).
 
 ## Enquadramento
 Uma das três opções do 2.º ano (Estágio, Projeto ou Dissertação), com 60 ECTS anuais; o estágio é de natureza profissional e regulado pela instituição. Estrutura de capítulos vinda da template.
@@ -41,7 +41,7 @@ Estrutura da template institucional.
 - Capa e Originalidade: manter só a linha do Mestrado (remover as linhas de TeSP e Licenciatura) e a designação **Mestrado em Engenharia da Conceção e Desenvolvimento do Produto**.
 
 ## Checklist rápido — Estágio
-1. Aplicados os géneros G1 (checklists respetivos em `references/shared/pt/generos-base.md`)?
+1. Aplicado o género G1 (checklist em `references/shared/pt/generos-base.md`)?
 2. Registo impessoal; 1.ª pessoa só onde `references/shared/pt/guia-geral.md` o permite?
 3. Todas as secções obrigatórias da template presentes, na ordem certa?
 4. Ajustes específicos desta UC (secção acima) aplicados?

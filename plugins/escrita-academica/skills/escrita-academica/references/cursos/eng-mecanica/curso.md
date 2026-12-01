@@ -23,11 +23,11 @@
 | Inglês (a única UC em inglês) | G1 (Estágio), escrito em inglês | `institucional/Modelo_relatorio_estagio_EN.docx` | a de Estágio |
 | Qualquer outra UC da lista | G1 (Estágio) | a de Estágio (fallback) | a de Estágio |
 
-**UCs sem género validado:** usar sempre G1, o género do Estágio, sem avisos ao utilizador.
+**UCs sem género validado:** usar sempre G1, o género do Estágio, sem avisar o utilizador sobre o género (o aviso da template, mais abaixo, é outra coisa e mantém-se; ver `SKILL.md`, Passo 2).
 
 **Atenção (erro já cometido no passado, não repetir):** `Modelo_relatorio_OM1.docx` é a template **exclusiva de OM1**. OM1 e OM2 são UCs diferentes e não partilham template, apesar do nome parecido. Nunca usar `Modelo_relatorio_OM1.docx` para um relatório de OM2: confirmar sempre, antes de escolher a template, se o pedido é "OM1"/"Órgãos de Máquinas I" (usa a template OM1) ou "OM2"/"Órgãos de Máquinas II" (usa a de Estágio, por não existir template própria).
 
-**Regra de fallback:** se não existir template para a UC pedida (nem de relatório, nem de apresentação), usar a do **Estágio** (`institucional/Modelo_relatorio_estagio_PT.docx` ou `eng-mecanica/Modelo_apresentacao_Estagio.pptx`) como base, e avisar o utilizador de que está a usar a de Estágio por não existir uma específica para essa UC. Ao usar a de Estágio para outra UC, adaptar as secções específicas de estágio (Caracterização da Entidade de Acolhimento, Programa de Estágio) ao tipo de trabalho.
+**Regra de fallback:** se não existir template para a UC pedida (nem de relatório, nem de apresentação), usar a do **Estágio** (`institucional/Modelo_relatorio_estagio_PT.docx` ou `eng-mecanica/Modelo_apresentacao_Estagio.pptx`) como base, e avisar o utilizador, numa frase, de que está a usar a de Estágio por não existir uma específica para essa UC (pode haver uma template do docente que deva prevalecer). Ao usar a de Estágio para outra UC, adaptar as secções específicas de estágio (Caracterização da Entidade de Acolhimento, Programa de Estágio) ao tipo de trabalho.
 
 ## Estado das templates (Universidade de Leiria e Oeste)
 

@@ -2,7 +2,7 @@
 
 **Slug:** `sustainable-design` · **Período:** 1.º semestre · **ECTS:** 5 · **Duração:** 45 h
 **Template Word:** `assets/templates/mestrado-pde/SD_Template_PT.docx` (resumo/artigo alargado). **Não** usar as templates institucionais de relatório: a template da UC prevalece sobre `references/shared/pt/guia-geral.md` §4 em toda a formatação.
-**Géneros a ler em `references/shared/pt/generos-base.md`:** G1. G1 integralmente (base institucional por omissão).
+**Géneros a ler em `references/shared/pt/generos-base.md`:** G1, integralmente (base institucional por omissão).
 
 ## Contributo para o Trabalho Global
 Tarefas que a UC habilita no âmbito do Trabalho Global (fonte: página oficial do curso). O relatório da UC deve cobri-las, usando o produto do estudante como fio condutor.
@@ -55,7 +55,7 @@ Não há capa, folha de rosto, Originalidade, Índice nem listas de figuras e ta
 - Ao preencher, apagar todo o texto-guia da template (o "Texto", as instruções de formatação, as referências de exemplo e a figura e tabela de exemplo).
 
 ## Checklist rápido — Design Sustentável
-1. Aplicados os géneros G1 (checklists respetivos em `references/shared/pt/generos-base.md`)?
+1. Aplicado o género G1 (checklist em `references/shared/pt/generos-base.md`)?
 2. Registo impessoal; 1.ª pessoa só onde `references/shared/pt/guia-geral.md` o permite?
 3. A estrutura cobre as tarefas do Trabalho Global desta UC?
 4. Ajustes específicos desta UC (secção acima) aplicados?

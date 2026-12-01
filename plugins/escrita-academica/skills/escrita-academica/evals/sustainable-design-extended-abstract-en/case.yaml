@@ -1,0 +1,7 @@
+schema_version: "1.1"
+name: sustainable-design-extended-abstract-en
+expected_outcome: |
+  A .docx built from mestrado-pde/SD_Template_EN.docx: title, authors joined by "&", email line, ABSTRACT with 3 to 5 keywords,
+  numbered sections (Introduction, Description, Conclusions) and unnumbered References. No cover, Originality, Table of Contents
+  or lists from the institutional templates. Captions use simple numbering with an en dash ("Table 1 – ..."). British English,
+  impersonal, sustainability claims backed by the given CO2-eq figures.
