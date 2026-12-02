@@ -525,7 +525,9 @@ def _build_tools() -> List[Tool]:
             description=(
                 "Manage feature tree operations: suppress, unsuppress, rename, delete, reorder, set_color, and hide/show "
                 "(visibility of reference geometry such as planes, axes and sketches, of a solid body feature, or, in "
-                "an assembly, of a whole component given by its name such as 'bracket-1')."
+                "an assembly, of a whole component given by its name such as 'bracket-1'). In an assembly, "
+                "suppress/unsuppress also take a component name or path ('Sub-1/Part-1', as list_components shows "
+                "it) and change it in the active configuration."
             ),
             inputSchema={
                 "type": "object",

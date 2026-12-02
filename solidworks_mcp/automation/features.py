@@ -1413,6 +1413,48 @@ class FeatureOperations:
         return self._result(True, f"{len(names)} body/bodies of '{name}' {verb}: {names}", SwErrors.swSuccess,
                             {"feature": name, "type": type_name, "bodies": names, "hidden": hide})
 
+    def _set_component_suppression(self, doc, name: str, suppress: bool) -> Optional[Dict]:
+        """Suppress / resolve an assembly component by name or path (MCP-063).
+
+        Returns None when no component matches, so the caller falls back to features.
+        """
+        target = name.lower()
+        match = None
+        for comp in (doc.GetComponents(False) or ()):
+            cname = str(comp.Name2)
+            if cname.lower() == target:
+                match = comp
+                break
+            if match is None and cname.split("/")[-1].lower() == target:
+                match = comp
+        if match is None:
+            return None
+        cname = str(match.Name2)
+        # swComponentSuppressionState_e: 0 = Suppressed, 2 = FullyResolved
+        wanted = 0 if suppress else 2
+        ret = match.SetSuppression2(wanted)
+        get_attr_or_call(doc, "EditRebuild3")
+        # COM late binding exposes these as properties or methods depending on the wrapper.
+        state = getattr(match, "GetSuppression2", None)
+        state = state() if callable(state) else state
+        is_supp = int(state) == 0
+        ok = is_supp == suppress
+        verb = "suppressed" if suppress else "unsuppressed"
+        if not ok:
+            return self._result(
+                False,
+                f"Post-condition failed: component '{cname}' was not {verb} (SetSuppression2 returned {ret}). "
+                "A component inside a sub-assembly may only change in that sub-assembly's own configuration.",
+                SwErrors.swFeatureError,
+                {"component": cname, "suppressed": is_supp, "return_code": ret},
+            )
+        return self._result(
+            True,
+            f"Component '{cname}' {verb} in the active configuration",
+            SwErrors.swSuccess,
+            {"component": cname, "suppressed": is_supp},
+        )
+
     def manage_feature(
         self,
         action: str,
@@ -1464,6 +1506,10 @@ class FeatureOperations:
                 return self._result(False, "Missing required feature_name", SwErrors.swInvalidInput)
 
             target_feat_name = feature_name.strip()
+            if action_clean in ("suppress", "unsuppress") and dtype == "Assembly":
+                comp_result = self._set_component_suppression(doc, target_feat_name, action_clean == "suppress")
+                if comp_result is not None:
+                    return comp_result
             feat = doc.FeatureByName(target_feat_name)
             # A component inside a sub-assembly ("Sub-1/Part-1") is not a feature of the top
             # assembly, so look for components before giving up (MCP-054).
