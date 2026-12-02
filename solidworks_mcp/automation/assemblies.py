@@ -796,6 +796,213 @@ class AssemblyOperations:
             logger.error(f"delete_assembly_constraint error: {e}")
             return self._result(False, f"delete_assembly_constraint error: {e}", SwErrors.swGeneralError)
 
+    _EXPLODE_AXES = {"X": 0, "Y": 1, "Z": 2}
+
+    @staticmethod
+    def _parse_explode_direction(direction: Any):
+        """'+X' / '-y' / 'z' -> (axis_index, reverse, unit_vector). None if invalid."""
+        text = str(direction or "").strip().upper().replace(" ", "")
+        sign = -1.0 if text.startswith("-") else 1.0
+        axis = text.lstrip("+-")
+        if axis not in ("X", "Y", "Z"):
+            return None
+        idx = AssemblyOperations._EXPLODE_AXES[axis]
+        vec = [0.0, 0.0, 0.0]
+        vec[idx] = sign
+        return idx, sign < 0, vec
+
+    @staticmethod
+    def _match_components(comps, names):
+        """Resolve names to components: exact path first, then the bare instance name."""
+        found, missing = [], []
+        for name in names:
+            target = str(name).strip().lower()
+            hit = None
+            for c in comps:
+                n2 = str(getattr(c, "Name2", ""))
+                if n2.lower() == target:
+                    hit = c
+                    break
+                if hit is None and n2.split("/")[-1].lower() == target:
+                    hit = c
+            (found if hit is not None else missing).append(hit if hit is not None else str(name))
+        return found, missing
+
+    @staticmethod
+    def _step_translation_mm(step) -> Optional[List[float]]:
+        """Translation of the first component in an explode step, in mm (None if unreadable)."""
+        for getter in ("GetComponentXform", "GetSpecificComponentXForm"):
+            try:
+                arr = get_attr_or_call(step, getter) if getter == "GetComponentXform" else getattr(step, getter)(0)
+                if hasattr(arr, "ArrayData"):
+                    arr = arr.ArrayData
+                arr = list(arr or [])
+                if len(arr) >= 12:
+                    return [round(float(v) * 1000.0, 3) for v in arr[9:12]]
+            except Exception:
+                continue
+        return None
+
+    def explode_assembly(
+        self,
+        action: str = "add_steps",
+        steps: Optional[List[Dict[str, Any]]] = None,
+        view_name: Optional[str] = None,
+        step_names: Optional[List[str]] = None,
+    ) -> Dict[str, Any]:
+        """
+        Exploded views of the active assembly configuration.
+
+        action:
+          'add_steps' – add translation steps; each step {components: [...], direction: '+X'|'-Y'|..., distance: mm}
+                        (creates the configuration's exploded view if it has none), then shows it exploded
+          'show' / 'collapse' – show the exploded view, or the assembled state
+          'list'      – exploded views and steps of the active configuration
+          'delete_steps' – delete the named steps (step_names), or all steps when step_names is omitted
+        Directions are assembly axes. Make an 'Exploded' configuration with manage_configuration first if wanted.
+        """
+        try:
+            doc, err = self.get_active_doc()
+            if err:
+                return err
+            if get_attr_or_call(doc, "GetType") != SwDocumentTypes.swDocASSEMBLY:
+                return self._result(False, "Active document is not an assembly.", SwErrors.swInvalidDocumentType)
+
+            act = (action or "").strip().lower()
+            cfg = get_attr_or_call(doc.ConfigurationManager, "ActiveConfiguration")
+            cfg_name = str(get_attr_or_call(cfg, "Name"))
+
+            def _views():
+                try:
+                    names = doc.GetExplodedViewNames2(cfg_name)
+                except Exception:
+                    names = None
+                return [str(n) for n in (names or ())]
+
+            def _steps_info():
+                out = []
+                count = int(get_attr_or_call(cfg, "GetNumberOfExplodeSteps") or 0)
+                for i in range(count):
+                    st = cfg.GetExplodeStep(i)
+                    if st is None:
+                        continue
+                    n = int(get_attr_or_call(st, "GetNumOfComponents") or 0)
+                    out.append({
+                        "name": str(get_attr_or_call(st, "Name")),
+                        "distance_mm": round(float(get_attr_or_call(st, "ExplodeDistance") or 0.0) * 1000.0, 3),
+                        "components": [str(st.GetComponentName(k)) for k in range(n)],
+                        "translation_mm": self._step_translation_mm(st),
+                    })
+                return out
+
+            if act == "list":
+                views, info = _views(), _steps_info()
+                return self._result(True, f"Configuration '{cfg_name}': {len(views)} exploded view(s), {len(info)} step(s)",
+                                    SwErrors.swSuccess, {"configuration": cfg_name, "views": views, "steps": info})
+
+            if act in ("show", "collapse"):
+                views = _views()
+                if not views:
+                    return self._result(False, f"Configuration '{cfg_name}' has no exploded view; add steps first.",
+                                        SwErrors.swInvalidInput, {"configuration": cfg_name})
+                name = view_name or views[0]
+                if name not in views:
+                    return self._result(False, f"No exploded view '{name}' in '{cfg_name}' (have: {views}).",
+                                        SwErrors.swInvalidInput, {"views": views})
+                doc.ShowExploded2(act == "show", name)
+                try:
+                    get_attr_or_call(doc, "GraphicsRedraw2")
+                except Exception:
+                    pass
+                return self._result(True, f"Exploded view '{name}' {'shown' if act == 'show' else 'collapsed'}",
+                                    SwErrors.swSuccess, {"configuration": cfg_name, "view": name, "exploded": act == "show"})
+
+            if act == "delete_steps":
+                info = _steps_info()
+                targets = [s["name"] for s in info] if not step_names else list(step_names)
+                unknown = [t for t in targets if t not in {s["name"] for s in info}]
+                if unknown:
+                    return self._result(False, f"Unknown explode step(s): {unknown}", SwErrors.swInvalidInput,
+                                        {"steps": [s["name"] for s in info]})
+                deleted = [t for t in targets if cfg.DeleteExplodeStep(t)]
+                return self._result(len(deleted) == len(targets), f"Deleted {len(deleted)} of {len(targets)} explode step(s)",
+                                    SwErrors.swSuccess if len(deleted) == len(targets) else SwErrors.swGeneralError,
+                                    {"deleted": deleted, "remaining": [s["name"] for s in _steps_info()]})
+
+            if act != "add_steps":
+                return self._result(False, f"Unknown action '{action}'. Use add_steps, show, collapse, list or delete_steps.",
+                                    SwErrors.swInvalidParameter)
+
+            # ---- add_steps: validate everything before touching the model
+            if not steps:
+                return self._result(False, "add_steps needs a non-empty 'steps' list.", SwErrors.swInvalidInput)
+            comps = doc.GetComponents(False) or []
+            plan = []
+            for i, s in enumerate(steps):
+                names = s.get("components") or []
+                parsed = self._parse_explode_direction(s.get("direction"))
+                try:
+                    dist = float(s.get("distance"))
+                except (TypeError, ValueError):
+                    dist = 0.0
+                if not names or parsed is None or dist <= 0:
+                    return self._result(False, f"Step {i + 1}: needs components, direction (+X/-X/+Y/-Y/+Z/-Z) and distance > 0 mm.",
+                                        SwErrors.swInvalidInput, {"step": s})
+                found, missing = self._match_components(comps, names)
+                if missing:
+                    return self._result(False, f"Step {i + 1}: component(s) not found: {missing} (use names as list_components shows them).",
+                                        SwErrors.swSelectionError, {"missing": missing})
+                plan.append((found, parsed, dist, s))
+
+            if not _views():
+                before_names = {st["name"] for st in _steps_info()}
+                get_attr_or_call(doc, "CreateExplodedView")
+                # CreateExplodedView adds an empty zero-distance step holding every component; drop it.
+                for st in _steps_info():
+                    if st["name"] not in before_names and abs(st["distance_mm"]) < 1e-9:
+                        try:
+                            cfg.DeleteExplodeStep(st["name"])
+                        except Exception:
+                            pass
+            views = _views()
+            before = int(get_attr_or_call(cfg, "GetNumberOfExplodeSteps") or 0)
+            added = []
+            for i, (found, (axis_idx, reverse, vec), dist, s) in enumerate(plan):
+                doc.ClearSelection2(True)
+                for k, c in enumerate(found):
+                    c.Select2(k > 0, 1)
+                err_code = byref_int(0)
+                res = cfg.AddExplodeStep2(dist / 1000.0, axis_idx, bool(reverse), 0.0, 0, False, False, False, err_code)
+                step = res[0] if isinstance(res, tuple) else res
+                code = res[1] if isinstance(res, tuple) and len(res) > 1 else getattr(err_code, "value", 0)
+                doc.ClearSelection2(True)
+                if step is None:
+                    return self._result(False, f"Step {i + 1}: AddExplodeStep2 failed (error {code}); {len(added)} step(s) added before it.",
+                                        SwErrors.swGeneralError, {"added": added, "error": code})
+                trans = self._step_translation_mm(step)
+                expected = [round(v * dist, 3) for v in vec]
+                entry = {"name": str(get_attr_or_call(step, "Name")), "components": [str(c.Name2) for c in found],
+                         "direction": s.get("direction"), "distance_mm": dist,
+                         "expected_translation_mm": expected, "translation_mm": trans}
+                if trans is not None and any(abs(a - b) > 0.01 for a, b in zip(trans, expected)):
+                    entry["warning"] = "Measured translation differs from the requested assembly direction."
+                added.append(entry)
+
+            after = int(get_attr_or_call(cfg, "GetNumberOfExplodeSteps") or 0)
+            view = view_name if view_name in views else (views[0] if views else None)
+            if view:
+                doc.ShowExploded2(True, view)
+            ok = after - before == len(plan) and not any("warning" in a for a in added)
+            return self._result(
+                ok,
+                f"Added {after - before} explode step(s) to '{cfg_name}'" + ("" if ok else " (check warnings)"),
+                SwErrors.swSuccess if ok else SwErrors.swGeneralError,
+                {"configuration": cfg_name, "view": view, "steps": added, "total_steps": after},
+            )
+        except Exception as e:
+            logger.error(f"explode_assembly error: {e}")
+            return self._result(False, f"explode_assembly error: {e}", SwErrors.swGeneralError)
+
     def manage_subassembly_kinematics(
         self,
         action: str = "set_flexible",

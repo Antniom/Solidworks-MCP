@@ -187,6 +187,7 @@ block; use these tools or `create_shell`. Check bend radii and hole-to-bend dist
   several features should follow. Use `set_dimension` for a one-off change. `get_dimensions` lists the
   dimension names.
 - `manage_configuration` lists, adds, activates, renames and deletes configurations.
+- `explode_assembly` builds exploded views in the active configuration: `add_steps` with `{components, direction: "+X".."-Z" (assembly axes), distance mm}` per step, then `show` / `collapse` / `list` / `delete_steps`. Check each step's reported `translation_mm`.
 - `manage_custom_properties`: an empty `configuration` means file-level properties.
 - `manage_feature`: suppress, rename, delete (`delete_absorbed` also removes the feature's sketches),
   reorder, `set_color`.

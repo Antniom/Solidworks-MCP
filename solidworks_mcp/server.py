@@ -1008,6 +1008,7 @@ _TOOL_HANDLERS: Dict[str, Callable[[dict], Dict[str, Any]]] = {
     'flange': _auto('flange', 'edge_indices', ('distance', 25.0), ('angle', 90.0), ('body_index', 1), ('position', 'material_inside'), ('plain_wall', False), 'end_offsets'),
     'sheet_metal_cut': _auto('sheet_metal_cut', ('through_all', True), 'depth', ('normal_cut', True)),
     'delete_assembly_constraint': _auto('delete_assembly_constraint', ('constraint_name', '')),
+    'explode_assembly': _auto('explode_assembly', ('action', 'add_steps'), 'steps', 'view_name', 'step_names'),
     'manage_subassembly_kinematics': _auto('manage_subassembly_kinematics', ('action', 'set_flexible'), ('occurrence_name', ''), 'exclude_keywords'),
     'inspect_assembly_kinematics': _auto('inspect_assembly_kinematics'),
     'drive_kinematic_motion': _auto('drive_kinematic_motion', ('constraint_name', ''), ('start_value', 0.0), ('end_value', 90.0), ('steps', 10), ('unit', 'mm'), ('check_interference', False)),
@@ -1284,6 +1285,11 @@ def get_tool_timeout(tool_name: str, cfg: Any, arguments: Optional[dict] = None)
             return float(getattr(cfg, "import_timeout", 900.0))
         if tool_name == "add_component":
             return float(getattr(cfg, "open_save_timeout", 120.0)) * 2
+    if tool_name == "save_document" and arguments:
+        path = str(arguments.get("filepath") or "").lower()
+        if path.endswith(_NEUTRAL_EXTS + (".sldprt",)):
+            # Exports and assembly-to-part saves of big bought assemblies take minutes (MCP-068).
+            return float(getattr(cfg, "import_timeout", 900.0))
     if tool_name == "select" and arguments:
         # The geometry scan stops itself at time_budget_s; give it room to return its partial result.
         try:
@@ -1301,6 +1307,7 @@ def get_tool_timeout(tool_name: str, cfg: Any, arguments: Optional[dict] = None)
         "execute_code",
         "capture_viewport",
         "find_related_files",
+        "explode_assembly",
     ):
         return float(getattr(cfg, "open_save_timeout", 120.0))
     elif tool_name == "restart_solidworks":

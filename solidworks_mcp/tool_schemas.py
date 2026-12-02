@@ -1774,6 +1774,39 @@ def _build_tools() -> List[Tool]:
             }
         ),
         Tool(
+            name="explode_assembly",
+            description=(
+                "Exploded views of the active assembly configuration. 'add_steps' adds translation steps "
+                "(each {components: [names or paths as list_components shows them], direction: '+X'|'-X'|'+Y'|'-Y'|'+Z'|'-Z' "
+                "in assembly axes, distance: mm}), creating the configuration's exploded view if needed, and shows it exploded; "
+                "each step reports the measured translation. 'show' / 'collapse' toggle the exploded state, 'list' returns views "
+                "and steps, 'delete_steps' removes named steps (all when step_names is omitted). Activate or create the target "
+                "configuration (e.g. 'Exploded') with manage_configuration first."
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "action": {"type": "string", "enum": ["add_steps", "show", "collapse", "list", "delete_steps"], "default": "add_steps"},
+                    "steps": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "components": {"type": "array", "items": {"type": "string"}},
+                                "direction": {"type": "string", "enum": ["+X", "-X", "+Y", "-Y", "+Z", "-Z"]},
+                                "distance": {"type": "number", "description": "Distance in mm (> 0)"}
+                            },
+                            "required": ["components", "direction", "distance"]
+                        },
+                        "description": "Explode steps for add_steps, applied in order"
+                    },
+                    "view_name": {"type": "string", "description": "Exploded view to show/collapse (default: the configuration's first)"},
+                    "step_names": {"type": "array", "items": {"type": "string"}, "description": "Steps to delete (delete_steps)"}
+                },
+                "required": ["action"]
+            }
+        ),
+        Tool(
             name="manage_subassembly_kinematics",
             description=(
                 "Manage component/subassembly kinematic states: 'set_grounded' (fix), 'set_floating' (unfix), "
