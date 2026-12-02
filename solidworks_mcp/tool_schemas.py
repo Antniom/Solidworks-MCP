@@ -648,6 +648,25 @@ def _build_tools() -> List[Tool]:
             }
         ),
         Tool(
+            name="move_bodies",
+            description=(
+                "Translate solid bodies of a part (Move/Copy Body), e.g. bring a body built or imported in local "
+                "coordinates to its global position. Bodies are 1-based indices from list_topology kind='bodies' "
+                "(default: all); copy=true keeps the originals. The result lists every body's box afterwards and "
+                "fails if the boxes did not shift by the vector."
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "translate": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3, "description": "[dx, dy, dz] in unit (default mm)"},
+                    "bodies": {"type": "array", "items": {"type": "integer", "minimum": 1}, "description": "Bodies to move (default all)"},
+                    "copy": {"type": "boolean", "default": False, "description": "Keep the originals and move a copy"},
+                    "unit": {"type": "string", "enum": ["mm", "cm", "m", "in"], "description": "Unit of translate (default mm)"}
+                },
+                "required": ["translate"]
+            }
+        ),
+        Tool(
             name="create_pattern",
             description=(
                 "Linear or circular pattern, or mirror. Linear: always pass direction1 (direction2 for a grid) as a "

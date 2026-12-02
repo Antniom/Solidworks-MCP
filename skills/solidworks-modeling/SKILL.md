@@ -136,6 +136,8 @@ wrong way, shows up here first.
   round solid along a 3D polyline (pipes, wire rods, harnesses). `merge: false` keeps it as a separate body.
 - `combine_bodies {"operation": "subtract", "main_body": 1, "tool_bodies": [2, 3]}` (also `add`,
   `intersect`). Body indices come from `list_topology {"kind": "bodies"}`.
+- `move_bodies {"translate": [0, 225, -520]}` moves bodies (default all; `bodies`, `copy`) by a vector,
+  e.g. an imported or locally built body to its global position. Check the reported boxes.
 
 ## Selection
 

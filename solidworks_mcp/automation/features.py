@@ -3306,6 +3306,80 @@ class FeatureOperations:
             logger.error(f"combine_bodies error: {e}\n{traceback.format_exc()}")
             return self._result(False, f"combine_bodies error: {e}", SwErrors.swGeneralError)
 
+    def move_bodies(self, translate: Optional[List[float]] = None, bodies: Optional[List[int]] = None,
+                    copy: bool = False, unit: Optional[str] = None) -> Dict:
+        """
+        Translate solid bodies of a part (Insert > Features > Move/Copy Body), e.g. to bring a body built
+        or imported in local coordinates to its global position. bodies: 1-based indices from
+        list_topology kind='bodies' (default: all). copy=True keeps the originals. The result reports the
+        box of each body before and after, so the move can be checked.
+        """
+        try:
+            doc, err = self.get_active_doc()
+            if err:
+                return err
+            if self.get_document_type(doc) != "Part":
+                return self._result(False, "move_bodies needs a Part document.", SwErrors.swInvalidDocumentType)
+            vec = [float(v) for v in (translate or [])]
+            if len(vec) != 3 or not any(abs(v) > 1e-9 for v in vec):
+                return self._result(False, "translate must be [dx, dy, dz] with at least one non-zero value.",
+                                    SwErrors.swInvalidInput)
+            scale = {"m": 1.0, "cm": 0.01, "in": 0.0254, "inch": 0.0254}.get(str(unit or "mm").lower(), 0.001)
+            rows = self._solid_bodies(doc)
+            by_idx = {r[0]: r for r in rows}
+            ids = [int(b) for b in bodies] if bodies else [r[0] for r in rows]
+            bad = [i for i in ids if i not in by_idx]
+            if not rows or bad or len(set(ids)) != len(ids):
+                return self._result(False, f"Body index/indices {bad or ids} not valid or repeated; the part has "
+                                           f"{len(rows)} solid bodies (list_topology kind='bodies').", SwErrors.swInvalidInput)
+            pre_state = capture_pre_mutation_state(doc)
+            doc.ClearSelection2(True)
+            # Bodies are selected by name (IBody2.Select2 needs a SelectData object under late binding).
+            n_sel = 0
+            for i in ids:
+                if doc.Extension.SelectByID2(by_idx[i][2], "SOLIDBODY", 0, 0, 0, True, 1, null_dispatch(), 0):
+                    n_sel += 1
+            if n_sel != len(ids):
+                doc.ClearSelection2(True)
+                return self._result(False, f"Only {n_sel} of {len(ids)} bodies could be selected.",
+                                    SwErrors.swSelectionFailed)
+            dx, dy, dz = (v * scale for v in vec)
+            # InsertMoveCopyBody2(TransX, TransY, TransZ, TransDist, RotPointX, RotPointY, RotPointZ,
+            #                     AngleX, AngleY, AngleZ, BCopy, NumCopies)
+            feat = doc.FeatureManager.InsertMoveCopyBody2(dx, dy, dz, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                                                          bool(copy), 1)
+            doc.ClearSelection2(True)
+            get_attr_or_call(doc, "EditRebuild3")
+            if not feat:
+                return self._result(False, "Move/Copy Body was not created.", SwErrors.swFeatureError)
+            ok, post_msg, post_diag = verify_mutation_post_condition(doc, feat, pre_state, "feature")
+            if not ok:
+                return self._result(False, f"Move/Copy Body failed post-condition verification: {post_msg}",
+                                    SwErrors.swFeatureError, post_diag)
+            after = self._solid_bodies(doc)
+            want_mm = [v * scale * 1000.0 for v in vec]
+            moved_ok = True
+            if not copy and len(after) == len(rows):
+                for i in ids:
+                    b0, b1 = by_idx[i][3], after[i - 1][3]
+                    if b0 and b1 and any(abs((b1["min"][k] - b0["min"][k]) - want_mm[k]) > 0.01 for k in range(3)):
+                        moved_ok = False
+            lines = []
+            for i, _b, name, box, vol in after:
+                span = (f"X {box['min'][0]:g}..{box['max'][0]:g} Y {box['min'][1]:g}..{box['max'][1]:g} "
+                        f"Z {box['min'][2]:g}..{box['max'][2]:g}") if box else "box ?"
+                lines.append(f"[{i}] {name}  {span}  V={vol} mm3")
+            msg = (f"Move/Copy Body '{feat.Name}' by [{want_mm[0]:g}, {want_mm[1]:g}, {want_mm[2]:g}] mm"
+                   f"{' (copy)' if copy else ''}. Now: " + "; ".join(lines))
+            if not moved_ok:
+                return self._result(False, msg + " WARNING: the boxes did not shift by the requested vector.",
+                                    SwErrors.swFeatureError, {"feature_name": feat.Name})
+            return self._result(True, msg, SwErrors.swSuccess,
+                                {"feature_name": feat.Name, "bodies_before": len(rows), "bodies_after": len(after)})
+        except Exception as e:
+            logger.error(f"move_bodies error: {e}\n{traceback.format_exc()}")
+            return self._result(False, f"move_bodies error: {e}", SwErrors.swGeneralError)
+
     # ========================================================================
     # Global Variables & Equations (IEquationMgr + Model Dimensions)
     # ========================================================================
