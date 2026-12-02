@@ -1281,8 +1281,9 @@ class AssemblyOperations:
                     if not set_res.get("success"):
                         set_res = first_res  # report why the real dimension was refused, not the fallback
                 try:
-                    doc.EditRebuild3()
-                    doc.GraphicsRedraw2()
+                    if not set_res.get("success"):
+                        doc.EditRebuild3()  # set_dimension already rebuilt on success (MCP-070: double rebuilds)
+                    get_attr_or_call(doc, "GraphicsRedraw2")
                 except Exception:
                     pass
 

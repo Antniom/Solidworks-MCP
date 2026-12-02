@@ -1290,6 +1290,14 @@ def get_tool_timeout(tool_name: str, cfg: Any, arguments: Optional[dict] = None)
         if path.endswith(_NEUTRAL_EXTS + (".sldprt",)):
             # Exports and assembly-to-part saves of big bought assemblies take minutes (MCP-068).
             return float(getattr(cfg, "import_timeout", 900.0))
+    if tool_name == "drive_kinematic_motion":
+        # Every step rebuilds the whole assembly; a 500-component top level takes tens of seconds per step (MCP-070).
+        try:
+            n = max(1, int((arguments or {}).get("steps") or 10)) + 1
+        except (TypeError, ValueError):
+            n = 11
+        per_step = 120.0 if (arguments or {}).get("check_interference") else 60.0
+        return min(1800.0, max(float(getattr(cfg, "default_timeout", 60.0)), 60.0 + n * per_step))
     if tool_name == "select" and arguments:
         # The geometry scan stops itself at time_budget_s; give it room to return its partial result.
         try:
