@@ -69,6 +69,29 @@ class InspectionOperations:
     Mixin class for geometry inspection, verification, and viewport capture.
     """
 
+    @staticmethod
+    def _resolve_lightweight(doc) -> int:
+        """Resolve lightweight components before measuring (MCP-072).
+
+        Assemblies above the large-assembly threshold open lightweight, and their mass properties
+        then leave components out. Returns how many components were lightweight.
+        """
+        count = 0
+        try:
+            for comp in (doc.GetComponents(False) or ()):
+                state = getattr(comp, "GetSuppression2", None)
+                state = state() if callable(state) else state
+                if state is not None and int(state) in (1, 4):  # swComponentLightweight / swComponentFullyLightweight
+                    count += 1
+        except Exception:
+            return 0
+        if count:
+            try:
+                doc.ResolveAllLightWeightComponents(False)
+            except Exception as ex:
+                logger.debug(f"ResolveAllLightWeightComponents failed: {ex}")
+        return count
+
     def inspect_model(self) -> Dict[str, Any]:
         """
         Inspect the active model: bodies, bounding box, volume, mass properties, and rebuild state.
@@ -86,9 +109,12 @@ class InspectionOperations:
                     SwErrors.swInvalidDocumentType
                 )
 
+            resolved_lw = self._resolve_lightweight(doc) if dtype == "Assembly" else 0
             report = ModelVerifier.verify(doc)
             res_dict = report.to_dict()
             res_dict["volume"] = res_dict.get("volume_mm3", 0.0)
+            if resolved_lw:
+                res_dict["resolved_lightweight_components"] = resolved_lw
 
             # Query face and edge counts from bodies
             faces_count = 0

@@ -1276,6 +1276,14 @@ def _execute_tool_on_sta_inner(name: str, arguments: dict, tid: int) -> Tuple[Di
 _NEUTRAL_EXTS = (".step", ".stp", ".iges", ".igs", ".x_t", ".x_b", ".sat", ".stl")
 
 
+_REBUILD_HEAVY_TOOLS = frozenset({
+    "manage_configuration", "manage_positional_representations", "set_dimension", "manage_feature",
+    "add_mate", "delete_assembly_constraint", "check_interference", "explode_assembly",
+    "manage_subassembly_kinematics", "modify_feature_by_path", "inspect_model", "verify_model",
+    "inspect_rebuild_errors", "move_bodies",
+})
+
+
 def get_tool_timeout(tool_name: str, cfg: Any, arguments: Optional[dict] = None) -> float:
     """Get per-operation timeout based on configuration (and, for file tools, on the file)."""
     if tool_name in ("open_document", "add_component") and arguments:
@@ -1298,6 +1306,10 @@ def get_tool_timeout(tool_name: str, cfg: Any, arguments: Optional[dict] = None)
             n = 11
         per_step = 120.0 if (arguments or {}).get("check_interference") else 60.0
         return min(1800.0, max(float(getattr(cfg, "default_timeout", 60.0)), 60.0 + n * per_step))
+    if tool_name in _REBUILD_HEAVY_TOOLS:
+        # Each of these rebuilds the active document; a ~500-component top-level assembly with
+        # flexible subassemblies takes 70-105 s per rebuild (MCP-070/071).
+        return max(float(getattr(cfg, "default_timeout", 60.0)), float(getattr(cfg, "rebuild_timeout", 300.0)))
     if tool_name == "select" and arguments:
         # The geometry scan stops itself at time_budget_s; give it room to return its partial result.
         try:
@@ -1315,7 +1327,6 @@ def get_tool_timeout(tool_name: str, cfg: Any, arguments: Optional[dict] = None)
         "execute_code",
         "capture_viewport",
         "find_related_files",
-        "explode_assembly",
     ):
         return float(getattr(cfg, "open_save_timeout", 120.0))
     elif tool_name == "restart_solidworks":
