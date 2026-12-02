@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Callable, Iterable, List, Optional, Set, Tuple
 
 ALLOWED_DIRS_ENV = "SW_MCP_ALLOWED_DIRS"
+TOOLBOX_DIR_ENV = "SW_MCP_TOOLBOX_DIR"
 
 
 def default_output_dir(sub: str = "") -> str:
@@ -81,6 +82,12 @@ class FileSystemPolicy:
         legacy_test_dir = r"C:\SWMCP_Tests"
         if os.path.exists(legacy_test_dir):
             roots.append(legacy_test_dir)
+        # SOLIDWORKS Toolbox data folder (library parts opened and inserted read-only, MCP-076).
+        # Default install location plus an override for a custom Toolbox location.
+        roots.append(r"C:\SOLIDWORKS Data")
+        for extra in (os.environ.get(TOOLBOX_DIR_ENV) or "").split(os.pathsep):
+            if extra.strip():
+                roots.append(os.path.expandvars(os.path.expanduser(extra.strip().strip('"'))))
         # Project folders elsewhere (another drive, a network share): SW_MCP_ALLOWED_DIRS=D:\Work;E:\CAD
         for extra in (os.environ.get(ALLOWED_DIRS_ENV) or "").split(os.pathsep):
             if extra.strip():

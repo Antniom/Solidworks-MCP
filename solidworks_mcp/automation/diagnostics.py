@@ -281,6 +281,11 @@ class DiagnosticOperations:
                                 verified = tb_obj is not None
                             except Exception:
                                 verified = False
+                            # Toolbox's add-in object is not exposed under 'swBrowser.Browser' on every
+                            # installation, so a LoadAddIn success code (0 loaded, 2 already loaded) is
+                            # taken as proof that the add-in is active (MCP-076).
+                            if not verified and ret_code in (0, 2):
+                                verified = True
 
                         if not verified:
                             msg = f"Post-condition failed: Add-in '{name_or_path}' returned code {ret_code} but COM add-in object could not be resolved."

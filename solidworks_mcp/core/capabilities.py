@@ -204,6 +204,19 @@ class CapabilityInspector:
                                 break
                         except Exception:
                             continue
+                    if addin_key == "toolbox" and not registered:
+                        # Toolbox's COM class is not registered under these ProgIDs on every install;
+                        # the DLL next to SLDWORKS.exe is the reliable sign it is installed (MCP-076).
+                        try:
+                            exe_dir = os.path.dirname(str(sw_app.GetExecutablePath()))
+                            dll = os.path.join(exe_dir, "Toolbox", "SwBrowser.dll")
+                            if os.path.exists(dll):
+                                entry["installed"] = True
+                                entry["dll_path"] = dll
+                                entry["note"] = ("Loaded state cannot be read through COM for Toolbox; "
+                                                 "load_addin {'name': 'toolbox'} reports it (code 2 = already loaded).")
+                        except Exception:
+                            pass
                     caps["addins"][addin_key] = entry
             except Exception as e:
                 caps["runtime"]["inspection_error"] = str(e)

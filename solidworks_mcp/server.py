@@ -1003,6 +1003,7 @@ _TOOL_HANDLERS: Dict[str, Callable[[dict], Dict[str, Any]]] = {
     'add_thermal_load': _auto('add_thermal_load', ('load_type', 'convection'), 'faces', 'value', 'bulk_temperature_c', 'study_name'),
     'set_study_body_materials': _auto('set_study_body_materials', 'assignments', 'study_name', 'database_path'),
     'get_thermal_results': _auto('get_thermal_results', 'face_sets', 'points', 'study_name', 'zones'),
+    'toolbox_part': _auto('toolbox_part', ('action', 'create'), 'part_path', 'size', 'options', 'output_folder', 'file_name', ('overwrite', False)),
     'show_thermal_plot': _auto('show_thermal_plot', ('component', 'temperature'), 'filepath', ('view_name', '*Isometric'), 'study_name'),
     'inspect_dialogs': _auto('inspect_dialogs'),
     'dismiss_dialog': _auto('dismiss_dialog', 'hwnd', ('action', 'OK'), ('force_close', False)),

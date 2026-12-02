@@ -1508,6 +1508,29 @@ def _build_tools() -> List[Tool]:
             }
         ),
         Tool(
+            name="toolbox_part",
+            description=(
+                "SOLIDWORKS Toolbox hardware at a given size, without the Toolbox browser. action 'sizes': the sizes "
+                "(and, with size, the options such as Length) in the Toolbox table for a library part. action 'create': "
+                "save the library part as a standalone part at that size in output_folder (dimensions from the Toolbox "
+                "database, marked not-a-Toolbox-part, Description = the standard designation) and return its path and "
+                "box; then insert that file with add_component. An existing file is reused unless overwrite is true."
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "action": {"type": "string", "enum": ["sizes", "create"], "default": "create"},
+                    "part_path": {"type": "string", "description": "Toolbox library part, e.g. C:/SOLIDWORKS Data/browser/ISO/bolts and screws/hexagon socket head screws/socket button head screw_iso.sldprt"},
+                    "size": {"type": "string", "description": "Size as the Toolbox lists it: 'M4', 'ST4.2', 'M4x0.7' (PEM), '3.2' (DIN 6799)"},
+                    "options": {"type": "object", "description": "Other choices by Toolbox name, e.g. {\"Length\": 10} or {\"Minimum Sheet Thickness\": 1.0}; unspecified ones take the first allowed value"},
+                    "output_folder": {"type": "string", "description": "Project folder for the sized part files"},
+                    "file_name": {"type": "string", "description": "File name without extension (default: the standard designation)"},
+                    "overwrite": {"type": "boolean", "default": False}
+                },
+                "required": ["part_path"]
+            }
+        ),
+        Tool(
             name="get_thermal_results",
             description=(
                 "Solved thermal study: min/max temperature (C), max heat flux (W/m2), heat flow (W) through named face sets "
