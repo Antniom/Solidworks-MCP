@@ -998,6 +998,10 @@ _TOOL_HANDLERS: Dict[str, Callable[[dict], Dict[str, Any]]] = {
     'add_study_load': _auto('add_study_load', ('load_type', 'pressure'), ('value', 100000.0), ('unit', 'N/m^2'), 'direction', 'face_point', 'face_name', 'coord_unit', 'study_name'),
     'mesh_and_run_simulation': _auto('mesh_and_run_simulation', ('element_size_mm', 2.0), ('tolerance_mm', 0.1), 'study_name'),
     'get_simulation_results': _auto('get_simulation_results', 'study_name'),
+    'add_thermal_load': _auto('add_thermal_load', ('load_type', 'convection'), 'faces', 'value', 'bulk_temperature_c', 'study_name'),
+    'set_study_body_materials': _auto('set_study_body_materials', 'assignments', 'study_name', 'database_path'),
+    'get_thermal_results': _auto('get_thermal_results', 'face_sets', 'points', 'study_name'),
+    'show_thermal_plot': _auto('show_thermal_plot', ('component', 'temperature'), 'filepath', ('view_name', '*Isometric'), 'study_name'),
     'inspect_dialogs': _auto('inspect_dialogs'),
     'dismiss_dialog': _auto('dismiss_dialog', 'hwnd', ('action', 'OK'), ('force_close', False)),
     'load_addin': _auto('load_addin', ('name_or_path', 'name', '')),
@@ -1280,7 +1284,8 @@ _REBUILD_HEAVY_TOOLS = frozenset({
     "manage_configuration", "manage_positional_representations", "set_dimension", "manage_feature",
     "add_mate", "delete_assembly_constraint", "check_interference", "explode_assembly",
     "manage_subassembly_kinematics", "modify_feature_by_path", "inspect_model", "verify_model",
-    "inspect_rebuild_errors", "move_bodies",
+    "inspect_rebuild_errors", "move_bodies", "create_simulation_study", "set_study_body_materials",
+    "add_thermal_load", "get_thermal_results", "show_thermal_plot", "set_study_material", "add_study_load", "add_study_fixture",
 })
 
 

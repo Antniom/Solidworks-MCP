@@ -188,6 +188,7 @@ block; use these tools or `create_shell`. Check bend radii and hole-to-bend dist
   dimension names.
 - `manage_configuration` lists, adds, activates, renames and deletes configurations.
 - `explode_assembly` builds exploded views in the active configuration: `add_steps` with `{components, direction: "+X".."-Z" (assembly axes), distance mm}` per step, then `show` / `collapse` / `list` / `delete_steps`. Check each step's reported `translation_mm`.
+- Thermal studies: `create_simulation_study` (study_type thermal, steady state) on a multi-body thermal-model part, then `set_study_body_materials` (per body, override `KX`/`DENS`/`C`; it fails if a body has no conductivity), `add_thermal_load` (convection h + bulk °C, fixed temperature, heat flux, heat power) on face sets (`{body, normal, at, within}` or `{point}`; check the reported area), `mesh_and_run_simulation`, `get_thermal_results` (min/max °C, heat flow through face sets: `net_into_solid_w`, probes) and `show_thermal_plot`.
 - `manage_custom_properties`: an empty `configuration` means file-level properties.
 - `manage_feature`: suppress, rename, delete (`delete_absorbed` also removes the feature's sketches),
   reorder, `set_color`.

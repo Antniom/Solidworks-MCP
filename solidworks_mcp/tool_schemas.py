@@ -1408,6 +1408,79 @@ def _build_tools() -> List[Tool]:
             }
         ),
         Tool(
+            name="add_thermal_load",
+            description=(
+                "Thermal boundary condition on a face set of the active thermal-model part (thermal study). "
+                "convection: value = h (W/m2K) + bulk_temperature_c; temperature: value = fixed temperature (C); "
+                "heat_flux: value = W/m2; heat_power: value = W total. Reports the matched face count and area (check it)."
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "load_type": {"type": "string", "enum": ["convection", "temperature", "heat_flux", "heat_power"], "default": "convection"},
+                    "faces": {"type": "array", "items": {
+                            "type": "object",
+                            "description": "Face spec: {point:[x,y,z] mm, body?} | {body, normal:'+X'..'-Z', at?: mm, tol?: mm} | {body, all:true}; optional within:{x:[a,b],y:[a,b],z:[a,b]} (mm, face box centre). body '*' = every body."
+                        }},
+                    "value": {"type": "number"},
+                    "bulk_temperature_c": {"type": "number", "description": "Fluid temperature for convection (C)"},
+                    "study_name": {"type": "string"}
+                },
+                "required": ["load_type", "faces", "value"]
+            }
+        ),
+        Tool(
+            name="set_study_body_materials",
+            description=(
+                "Assign a simulation material per body ({body, material, properties:{KX W/mK, DENS kg/m3, C J/kgK}}; "
+                "properties override the library values). Reads back KX/DENS/C of every body and fails if any body has no conductivity."
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "assignments": {"type": "array", "items": {"type": "object", "properties": {
+                        "body": {"type": "string"}, "material": {"type": "string"},
+                        "properties": {"type": "object", "additionalProperties": {"type": "number"}}}}},
+                    "study_name": {"type": "string"},
+                    "database_path": {"type": "string"}
+                },
+                "required": ["assignments"]
+            }
+        ),
+        Tool(
+            name="get_thermal_results",
+            description=(
+                "Solved thermal study: min/max temperature (C), max heat flux (W/m2), heat flow (W) through named face sets "
+                "and temperatures at probe points (mm)."
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "face_sets": {"type": "object", "additionalProperties": {"type": "array", "items": {
+                            "type": "object",
+                            "description": "Face spec: {point:[x,y,z] mm, body?} | {body, normal:'+X'..'-Z', at?: mm, tol?: mm} | {body, all:true}; optional within:{x:[a,b],y:[a,b],z:[a,b]} (mm, face box centre). body '*' = every body."
+                        }}},
+                    "points": {"type": "array", "items": {"type": "array", "items": {"type": "number"}}},
+                    "study_name": {"type": "string"}
+                },
+                "required": []
+            }
+        ),
+        Tool(
+            name="show_thermal_plot",
+            description="Show a temperature (C) or heat-flux (W/m2) plot of the solved thermal study and optionally capture it to an image.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "component": {"type": "string", "enum": ["temperature", "heat_flux", "gradient"], "default": "temperature"},
+                    "filepath": {"type": "string", "description": "PNG/JPG path for a capture (optional)"},
+                    "view_name": {"type": "string", "default": "*Isometric"},
+                    "study_name": {"type": "string"}
+                },
+                "required": []
+            }
+        ),
+        Tool(
             name="get_simulation_results",
             description="Extract von Mises stress (MPa), resultant displacement (mm), and engineering sanity checks.",
             inputSchema={

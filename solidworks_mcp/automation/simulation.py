@@ -227,6 +227,12 @@ class SimulationOperations:
             study = sm.CreateNewStudy3(study_name, type_code, 0, err_var)
 
             err_val = getattr(err_var, "value", 0)
+            if study is not None and type_code == STUDY_TYPE_THERMAL:
+                try:  # steady state unless told otherwise
+                    opts = get_attr_or_call(study, "ThermalStudyOptions")
+                    opts.SolutionType = 1
+                except Exception as te:
+                    logger.debug(f"thermal options: {te}")
             if study is None or err_val != 0:
                 dtype = self.get_document_type(doc)
                 if dtype == "Assembly" and err_val == 1:

@@ -18,6 +18,7 @@ from .inspection import InspectionOperations
 from .assemblies import AssemblyOperations
 from .drawings import DrawingOperations
 from .simulation import SimulationOperations
+from .thermal import ThermalOperations
 from .diagnostics import DiagnosticOperations
 from .sheet_metal import SheetMetalOperations
 from .sketch_constraints import SketchConstraintOperations
@@ -27,7 +28,7 @@ from .reference_geometry import ReferenceGeometryOperations
 class SolidWorksAutomation(_BaseAutomation, DocumentOperations,
                            SketchOperations, FeatureOperations,
                            InspectionOperations, AssemblyOperations,
-                           DrawingOperations, SimulationOperations,
+                           DrawingOperations, SimulationOperations, ThermalOperations,
                            DiagnosticOperations, SheetMetalOperations,
                            SketchConstraintOperations, ReferenceGeometryOperations):
     """
@@ -60,6 +61,7 @@ __all__ = [
     "AssemblyOperations",
     "DrawingOperations",
     "SimulationOperations",
+    "ThermalOperations",
     "DiagnosticOperations",
     "SheetMetalOperations",
     "SketchConstraintOperations",
