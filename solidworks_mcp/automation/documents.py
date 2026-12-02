@@ -560,6 +560,44 @@ class DocumentOperations:
              "warnings": getattr(warnings, "value", 0)},
         )
 
+    def _save_assembly_as_part(self, doc, filepath: str) -> Dict:
+        """Save the active assembly as one multi-body part (File > Save As > Part, all components).
+        The assembly stays the active document; the part is a separate new file."""
+        from ..core import get_fs_policy
+        is_valid, canonical, err_msg = get_fs_policy().validate_path(filepath, must_exist=False)
+        if not is_valid:
+            return self._result(False, f"Filesystem security violation: {err_msg}", SwErrors.swFileSaveError)
+        filepath = canonical
+        dir_path = os.path.dirname(filepath)
+        if dir_path and not os.path.exists(dir_path):
+            os.makedirs(dir_path)
+        sw = self._sw_app
+        pref = 201  # swUserPreferenceIntegerValue_e.swSaveAssemblyAsPartOptions
+        old = None
+        try:
+            old = sw.GetUserPreferenceIntegerValue(pref)
+            sw.SetUserPreferenceIntegerValue(pref, 1)  # swSaveAsmAsPart_AllComponents
+            errors = win32com.client.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+            warnings = win32com.client.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+            ok = doc.Extension.SaveAs(filepath, 0, 1, win32com.client.VARIANT(pythoncom.VT_DISPATCH, None),
+                                      errors, warnings)
+        except Exception as e:
+            return self._result(False, f"Save assembly as part failed: {e}", SwErrors.swFileSaveError)
+        finally:
+            if old is not None:
+                try:
+                    sw.SetUserPreferenceIntegerValue(pref, int(old))
+                except Exception:
+                    pass
+        if not ok or not os.path.isfile(filepath):
+            return self._result(False, f"Save assembly as part failed (errors={getattr(errors, 'value', '?')}, "
+                                       f"warnings={getattr(warnings, 'value', '?')}).", SwErrors.swFileSaveError)
+        return self._result(
+            True,
+            f"Saved the assembly as a multi-body part: {filepath} (all components, one body per solid). "
+            "The assembly is still the active document; open the part to check its bodies.",
+            SwErrors.swSuccess, {"filepath": filepath, "saved_as": "part_from_assembly"})
+
     def save_document(self, filepath: str = None) -> Dict:
         """
         Save the active document
@@ -592,6 +630,8 @@ class DocumentOperations:
                 }.get(dtype, set())
                 if ext in export_exts:
                     return self._export_neutral(doc, filepath)
+                if dtype == "Assembly" and ext == ".sldprt":
+                    return self._save_assembly_as_part(doc, filepath)
                 if expected_ext and ext != expected_ext:
                     return self._result(
                         False,

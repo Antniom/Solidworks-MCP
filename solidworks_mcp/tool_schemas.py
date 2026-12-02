@@ -121,7 +121,8 @@ def _build_tools() -> List[Tool]:
             description=(
                 "Save the active document, or Save As to a new path. A neutral-format extension "
                 "(.step/.stp, .igs/.iges, .stl, .x_t/.x_b, .3mf, .sat; .obj/.ply for parts) exports a copy "
-                "instead and leaves the open document's own file unchanged."
+                "instead and leaves the open document's own file unchanged. An assembly saved to a .sldprt path becomes one "
+                "multi-body part (all components); the assembly stays open."
             ),
             inputSchema={
                 "type": "object",
