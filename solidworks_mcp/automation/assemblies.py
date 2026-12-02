@@ -3,6 +3,7 @@ Assembly automation operations for SolidWorks MCP.
 Provides component insertion, mate creation, interference checking, and component querying.
 """
 
+import math
 import os
 import logging
 from typing import Dict, List, Optional, Any
@@ -289,6 +290,21 @@ class AssemblyOperations:
         except Exception as e:
             logger.error(f"add_component error: {e}")
             return self._result(False, f"Add component error: {e}", SwErrors.swGeneralError)
+
+    @staticmethod
+    def _axes_to_euler_xyz(a) -> List[float]:
+        """Component rotation as add_component's rotation_deg [rx, ry, rz] (X, then Y, then Z)."""
+        # SolidWorks rows are the images of the component axes, so R[i][j] = a[3*j + i].
+        R = [[float(a[3 * j + i]) for j in range(3)] for i in range(3)]
+        sy = max(-1.0, min(1.0, -R[2][0]))
+        ry = math.asin(sy)
+        if abs(math.cos(ry)) > 1e-9:
+            rx = math.atan2(R[2][1], R[2][2])
+            rz = math.atan2(R[1][0], R[0][0])
+        else:
+            rx = math.atan2(-R[1][2], R[1][1])
+            rz = 0.0
+        return [round(math.degrees(v), 6) + 0.0 for v in (rx, ry, rz)]
 
     @staticmethod
     def _component_poses(doc) -> Dict[str, Any]:
@@ -704,9 +720,11 @@ class AssemblyOperations:
             logger.error(f"check_interference error: {e}")
             return self._result(False, f"Check interference error: {e}", SwErrors.swGeneralError)
 
-    def list_components(self) -> Dict:
+    def list_components(self, include_transforms: bool = False) -> Dict:
         """
         List all components in the active assembly with paths, suppression, and fixed states.
+        include_transforms adds each component's origin (mm) and axes in the top-level assembly,
+        which is what add_component needs to place the same part in another assembly.
         """
         try:
             doc, err = self.get_active_doc()
@@ -733,12 +751,22 @@ class AssemblyOperations:
                     is_fixed = getattr(c, "IsFixed", None)
                     fixed_val = is_fixed() if callable(is_fixed) else bool(is_fixed)
 
-                    component_list.append({
+                    entry = {
                         "name": name,
                         "path": path_str,
                         "suppressed": suppressed_val,
                         "fixed": fixed_val,
-                    })
+                    }
+                    if include_transforms:
+                        try:
+                            a = get_attr_or_call(get_attr_or_call(c, "Transform2"), "ArrayData")
+                            entry["origin_mm"] = [round(float(a[i]) * 1000.0, 3) + 0.0 for i in (9, 10, 11)]
+                            entry["axes"] = {k: [round(float(a[i]), 6) + 0.0 for i in idx]
+                                             for k, idx in (("x", (0, 1, 2)), ("y", (3, 4, 5)), ("z", (6, 7, 8)))}
+                            entry["rotation_deg"] = self._axes_to_euler_xyz(a)
+                        except Exception as tex:
+                            entry["transform_error"] = str(tex)
+                    component_list.append(entry)
 
             return self._result(
                 True,

@@ -976,7 +976,7 @@ _TOOL_HANDLERS: Dict[str, Callable[[dict], Dict[str, Any]]] = {
     'add_component': _auto('add_component', ('component_path', ''), ('x', 0.0), ('y', 0.0), ('z', 0.0), 'unit', 'rotation_deg', 'fixed'),
     'add_mate': _auto('add_mate', ('mate_type', 'coincident'), ('entity1', ''), ('entity2', ''), 'comp1', 'comp2', ('align', 0), ('flip', False), ('distance', 0.0), ('angle', 0.0), 'min_limit', 'max_limit', 'unit', ('use_selection', False), 'gear_ratio'),
     'check_interference': _auto('check_interference', ('treat_coincidence_as_interference', False)),
-    'list_components': _auto('list_components'),
+    'list_components': _auto('list_components', ('include_transforms', False)),
     'create_drawing_from_model': _auto('create_drawing_from_model', 'model_path', ('view_name', '*Isometric'), ('x', 0.1), ('y', 0.1), 'paper_size', 'unit'),
     'sketch_constrain': _route('action', {
         'relation': _needs('relation', 'entities')(_auto('add_sketch_relation', ('relation', ''), ('entities', []), 'unit')),
@@ -996,11 +996,13 @@ _TOOL_HANDLERS: Dict[str, Callable[[dict], Dict[str, Any]]] = {
     'set_study_material': _auto('set_study_material', ('material_name', 'AISI 1020'), 'database_path', ('config_name', 'Default')),
     'add_study_fixture': _auto('add_study_fixture', ('fixture_type', 'fixed'), 'direction', 'face_point', 'face_name', 'unit', 'study_name'),
     'add_study_load': _auto('add_study_load', ('load_type', 'pressure'), ('value', 100000.0), ('unit', 'N/m^2'), 'direction', 'face_point', 'face_name', 'coord_unit', 'study_name'),
-    'mesh_and_run_simulation': _auto('mesh_and_run_simulation', ('element_size_mm', 2.0), ('tolerance_mm', 0.1), 'study_name'),
+    'mesh_and_run_simulation': _auto('mesh_and_run_simulation', ('element_size_mm', 2.0), ('tolerance_mm', 0.1), 'study_name', 'mesher', 'quality', 'min_element_size_mm', 'max_element_size_mm', 'jacobian_check', ('run', True), 'result_folder', ('save_after', True)),
     'get_simulation_results': _auto('get_simulation_results', 'study_name'),
+    'split_faces_at_planes': _auto('split_faces_at_planes', 'cuts', 'bodies'),
+    'apply_thermal_zones': _auto('apply_thermal_zones', 'zones', 'default', ('probe_mm', 2.0), ('contact_tol_mm', 0.05), 'exclude_bodies', ('dry_run', False), 'study_name', ('max_samples', 8)),
     'add_thermal_load': _auto('add_thermal_load', ('load_type', 'convection'), 'faces', 'value', 'bulk_temperature_c', 'study_name'),
     'set_study_body_materials': _auto('set_study_body_materials', 'assignments', 'study_name', 'database_path'),
-    'get_thermal_results': _auto('get_thermal_results', 'face_sets', 'points', 'study_name'),
+    'get_thermal_results': _auto('get_thermal_results', 'face_sets', 'points', 'study_name', 'zones'),
     'show_thermal_plot': _auto('show_thermal_plot', ('component', 'temperature'), 'filepath', ('view_name', '*Isometric'), 'study_name'),
     'inspect_dialogs': _auto('inspect_dialogs'),
     'dismiss_dialog': _auto('dismiss_dialog', 'hwnd', ('action', 'OK'), ('force_close', False)),
@@ -1285,7 +1287,7 @@ _REBUILD_HEAVY_TOOLS = frozenset({
     "add_mate", "delete_assembly_constraint", "check_interference", "explode_assembly",
     "manage_subassembly_kinematics", "modify_feature_by_path", "inspect_model", "verify_model",
     "inspect_rebuild_errors", "move_bodies", "create_simulation_study", "set_study_body_materials",
-    "add_thermal_load", "get_thermal_results", "show_thermal_plot", "set_study_material", "add_study_load", "add_study_fixture",
+    "add_thermal_load", "apply_thermal_zones", "split_faces_at_planes", "show_thermal_plot", "set_study_material", "add_study_load", "add_study_fixture",
 })
 
 
@@ -1342,12 +1344,12 @@ def get_tool_timeout(tool_name: str, cfg: Any, arguments: Optional[dict] = None)
         return wait + 240.0  # exit wait + terminate + launch of a fresh SolidWorks
     elif tool_name in ("export_drawing",):
         return float(getattr(cfg, "export_timeout", 180.0))
-    elif tool_name in ("mesh_and_run_simulation",) or (
+    elif tool_name in ("mesh_and_run_simulation", "get_thermal_results") or (
         tool_name == "fea_action" and (arguments or {}).get("action") == "rerun"
     ) or (
         tool_name == "motion_action" and (arguments or {}).get("action") == "sweep"
     ):
-        return float(getattr(cfg, "simulation_timeout", 600.0))
+        return float(getattr(cfg, "simulation_timeout", 3600.0))
     elif tool_name in ("show_project_board", "project_action", "show_motion_scrubber"):
         return float(getattr(cfg, "open_save_timeout", 120.0))
     elif tool_name == "get_feature_tree" and (arguments or {}).get("detail") in ("parametric", "context"):

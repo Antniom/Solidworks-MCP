@@ -1156,8 +1156,13 @@ def _build_tools() -> List[Tool]:
         ),
         Tool(
             name="list_components",
-            description="List all components in the active assembly with suppression, fixity, and paths.",
-            inputSchema={"type": "object", "properties": {}, "required": []}
+            description=("List all components in the active assembly with suppression, fixity, and paths. "
+                         "include_transforms=true adds each component's origin_mm, axes and rotation_deg in the "
+                         "top-level assembly (nested components too), ready to pass to add_component."),
+            inputSchema={"type": "object", "properties": {
+                "include_transforms": {"type": "boolean", "default": False,
+                                       "description": "Add origin_mm, axes and rotation_deg (add_component convention) per component"}},
+                "required": []}
         ),
 
         # Drawing Tools (Phase 3)
@@ -1402,9 +1407,64 @@ def _build_tools() -> List[Tool]:
                 "properties": {
                     "element_size_mm": {"type": "number", "default": 2.0, "description": "Element size in mm"},
                     "tolerance_mm": {"type": "number", "default": 0.1, "description": "Mesh tolerance in mm"},
+                    "mesher": {"type": "string", "enum": ["standard", "curvature", "blended"], "description": "Mesher; curvature meshers use min/max element size"},
+                    "quality": {"type": "string", "enum": ["high", "draft"], "description": "high = 2nd-order elements, draft = 1st-order (much faster)"},
+                    "min_element_size_mm": {"type": "number"},
+                    "max_element_size_mm": {"type": "number"},
+                    "jacobian_check": {"type": "boolean", "description": "false skips the Jacobian check (faster on big models)"},
+                    "run": {"type": "boolean", "default": True, "description": "false = mesh only, report element/node counts"},
+                    "result_folder": {"type": "string", "description": "Solver scratch/result folder (GBs on big models); default: the study setting (model folder)"},
+                    "save_after": {"type": "boolean", "description": "Save the model after a successful solve so results stay linked if SolidWorks closes (default true)"},
                     "study_name": {"type": "string", "description": "Optional study name"}
                 },
                 "required": []
+            }
+        ),
+        Tool(
+            name="split_faces_at_planes",
+            description=(
+                "Split the faces of the active part where planes x/y/z = const cross them (intersection split "
+                "lines), so a face spanning two thermal zones becomes two faces that can take different loads. "
+                "Bodies stay whole. Reports the face count before and after each cut."
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "cuts": {"type": "array", "items": {"type": "object", "properties": {
+                        "axis": {"type": "string", "enum": ["x", "y", "z"]},
+                        "at": {"type": "number", "description": "Plane position in mm"}}, "required": ["axis", "at"]}},
+                    "bodies": {"type": "array", "items": {"type": "string"}, "description": "Body-name substrings to split (default all)"}
+                },
+                "required": ["cuts"]
+            }
+        ),
+        Tool(
+            name="apply_thermal_zones",
+            description=(
+                "Convection on every EXPOSED face of the active multi-body thermal model, zone by zone. A face is "
+                "exposed when it does not lie against another body; it goes to the first zone whose region holds "
+                "the point probe_mm outside the face, else to `default` (room air), else stays adiabatic and is "
+                "listed. Reports area per zone and per body, the contact area and faces split between zones. "
+                "dry_run=true only classifies (use it to check the zones before adding loads)."
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "zones": {"type": "array", "items": {"type": "object", "properties": {
+                        "name": {"type": "string"},
+                        "h": {"type": "number", "description": "Film coefficient W/m²K"},
+                        "t_c": {"type": "number", "description": "Fluid temperature °C"},
+                        "region": {"description": "Box {x:[min,max], y:[..], z:[..]} in mm (missing axis = unbounded) or a list of boxes (union)"}},
+                        "required": ["h", "t_c", "region"]}},
+                    "default": {"type": "object", "description": "{name, h, t_c} for exposed faces in no zone"},
+                    "probe_mm": {"type": "number", "default": 2.0},
+                    "contact_tol_mm": {"type": "number", "default": 0.05},
+                    "exclude_bodies": {"type": "array", "items": {"type": "string"}, "description": "Body-name substrings to skip"},
+                    "dry_run": {"type": "boolean", "default": False},
+                    "max_samples": {"type": "integer", "default": 8, "description": "Tessellation samples per face"},
+                    "study_name": {"type": "string"}
+                },
+                "required": ["zones"]
             }
         ),
         Tool(
@@ -1461,6 +1521,7 @@ def _build_tools() -> List[Tool]:
                             "description": "Face spec: {point:[x,y,z] mm, body?} | {body, normal:'+X'..'-Z', at?: mm, tol?: mm} | {body, all:true}; optional within:{x:[a,b],y:[a,b],z:[a,b]} (mm, face box centre). body '*' = every body."
                         }}},
                     "points": {"type": "array", "items": {"type": "array", "items": {"type": "number"}}},
+                    "zones": {"type": "object", "description": "Same {zones, default, probe_mm, exclude_bodies} as apply_thermal_zones: heat flow and min/max surface temperature per zone. Extra keys: temp_samples_per_face (default 2), flow_chunk (faces per heat-flow call, default 25), cold_below_c (number or {zone: number}: list faces with a sample below it, e.g. the dew point)"},
                     "study_name": {"type": "string"}
                 },
                 "required": []

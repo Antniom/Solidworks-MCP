@@ -67,7 +67,7 @@ class SolidWorksConfig:
     default_timeout: float = 60.0
     open_save_timeout: float = 120.0
     export_timeout: float = 180.0
-    simulation_timeout: float = 600.0
+    simulation_timeout: float = 3600.0  # big thermal models mesh and solve for tens of minutes (MCP-075)
     watchdog_timeout: float = 4.0
 
     # Dialog handling policy (default False: raise swModalDialogBlocking)

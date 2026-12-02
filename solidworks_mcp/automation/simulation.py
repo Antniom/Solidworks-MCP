@@ -651,10 +651,24 @@ class SimulationOperations:
         element_size_mm: float = 2.0,
         tolerance_mm: float = 0.1,
         study_name: Optional[str] = None,
+        mesher: Optional[str] = None,
+        quality: Optional[str] = None,
+        min_element_size_mm: Optional[float] = None,
+        max_element_size_mm: Optional[float] = None,
+        jacobian_check: Optional[bool] = None,
+        run: bool = True,
+        result_folder: Optional[str] = None,
+        save_after: bool = True,
     ) -> Dict[str, Any]:
         """
         Generate finite element mesh and execute the simulation solver.
-        
+        mesher: 'standard' | 'curvature' | 'blended' (curvature meshers use min/max element size);
+        quality: 'high' (2nd-order) | 'draft' (1st-order, much faster); run=false meshes only.
+        result_folder: where the solver writes its scratch/result files (GBs on big models); default is
+        the study's own setting (the model folder).
+        save_after: save the model after a successful solve, so the study stays linked to its results
+        if SolidWorks closes (an unsaved study reopens with no results although the .CWR exists, MCP-075).
+
         Args:
             element_size_mm: Global element size in millimeters
             tolerance_mm: Mesh tolerance in millimeters
@@ -670,19 +684,72 @@ class SimulationOperations:
 
         try:
             # CreateMesh(NUnits, DElementSize, DTolerance) where NUnits: 0 = swsLinearUnitMillimeters, 1 = swsLinearUnitCentimeters, 2 = m, 3 = in
+            import time as _time
+            import os as _os
+            settings = {}
+            folder = result_folder
+            if folder:
+                _os.makedirs(folder, exist_ok=True)
+                for opt_name in ("ThermalStudyOptions", "StaticStudyOptions", "FrequencyStudyOptions", "BucklingStudyOptions"):
+                    try:
+                        opts = getattr(study, opt_name)
+                        if opts is not None:
+                            opts.ResultFolder = folder
+                            settings["result_folder"] = folder
+                            break
+                    except Exception:
+                        continue
+            mesh_cfg = getattr(study, "Mesh", None)
+            if mesh_cfg is not None:
+                mtype = {"standard": 0, "curvature": 1, "blended": 2}.get(str(mesher or "").lower())
+                if mtype is not None:
+                    mesh_cfg.MesherType = mtype
+                    settings["mesher"] = mesher
+                if quality:
+                    mesh_cfg.Quality = 0 if str(quality).lower() == "draft" else 1
+                    settings["quality"] = quality
+                if min_element_size_mm is not None:
+                    mesh_cfg.MinElementSize = float(min_element_size_mm) / 1000.0
+                    settings["min_element_size_mm"] = min_element_size_mm
+                if max_element_size_mm is not None:
+                    mesh_cfg.MaxElementSize = float(max_element_size_mm) / 1000.0
+                    settings["max_element_size_mm"] = max_element_size_mm
+                if jacobian_check is not None:
+                    mesh_cfg.UseJacobianCheckForSolids = 2 if jacobian_check else 0
+                    settings["jacobian_check"] = jacobian_check
+            t0 = _time.time()
             mesh_err = study.CreateMesh(0, float(element_size_mm), float(tolerance_mm))
+            mesh_s = round(_time.time() - t0, 1)
             mesh_obj = getattr(study, "Mesh", None)
             nodes = getattr(mesh_obj, "NodeCount", 0) if mesh_obj else 0
             elements = getattr(mesh_obj, "ElementCount", 0) if mesh_obj else 0
 
             if mesh_err != 0 and (nodes == 0 or elements == 0):
-                return self._result(False, f"Meshing failed with code: {mesh_err}", SwErrors.swSimulationError)
+                return self._result(False, f"Meshing failed with code: {mesh_err}", SwErrors.swSimulationError,
+                                    {"mesh_settings": settings, "mesh_seconds": mesh_s})
+            if not run:
+                return self._result(True, f"Meshed '{study.Name}': {elements} elements, {nodes} nodes in {mesh_s} s (not solved).",
+                                    SwErrors.swSuccess, {"study_name": study.Name, "element_count": elements,
+                                                         "node_count": nodes, "mesh_seconds": mesh_s,
+                                                         "mesh_settings": settings, "mesh_code": mesh_err})
+            t1 = _time.time()
 
             # 2. Run Solver
             # RunAnalysis is a property getter in win32com that executes the solver synchronously
             solver_ret = getattr(study, "RunAnalysis", -1)
             if solver_ret != 0:
                 return self._result(False, f"Solver returned non-zero code: {solver_ret}", SwErrors.swSimulationError)
+
+            saved = None
+            if save_after:
+                try:
+                    if get_attr_or_call(doc, "GetPathName"):
+                        errors, warnings = byref_int(0), byref_int(0)
+                        doc.Save3(1, errors, warnings)
+                        saved = getattr(errors, "value", 0) == 0
+                except Exception as ex:
+                    logger.debug(f"save after solve failed: {ex}")
+                    saved = False
 
             return self._result(
                 True,
@@ -695,6 +762,10 @@ class SimulationOperations:
                     "element_size_mm": element_size_mm,
                     "tolerance_mm": tolerance_mm,
                     "solver_code": solver_ret,
+                    "mesh_settings": settings,
+                    "mesh_seconds": mesh_s,
+                    "solve_seconds": round(_time.time() - t1, 1),
+                    "saved_after_solve": saved,
                 }
             )
         except Exception as e:
