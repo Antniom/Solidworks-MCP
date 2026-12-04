@@ -294,7 +294,21 @@ def _get_capabilities(arguments: dict) -> Dict[str, Any]:
     if not isinstance(caps, dict):
         caps = {"capabilities": caps}
     caps["installation"] = get_solidworks_info()
+    caps["dotnet_runner"] = _runner_status()
     return _ok("Capabilities discovered successfully", caps)
+
+
+def _runner_status() -> Dict[str, Any]:
+    """Whether the .NET runner (get_feature_tree parametric/context, capture overview, C# execute_code) can start."""
+    try:
+        from .core.mecagent_runner import MecAgentRunnerBridge, missing_dotnet_frameworks, RUNNER_NOT_INSTALLED_MESSAGE
+        exe = MecAgentRunnerBridge._resolve_runner_exe(None)
+        if not exe or not os.path.exists(exe):
+            return {"available": False, "reason": RUNNER_NOT_INSTALLED_MESSAGE}
+        missing = missing_dotnet_frameworks(exe)
+        return {"available": missing is None, "reason": missing} if missing else {"available": True}
+    except Exception as e:
+        return {"available": None, "reason": f"could not check: {e}"}
 
 
 def _create_sketch(arguments: dict) -> Dict[str, Any]:
@@ -615,16 +629,21 @@ def _checkpoint(action: str) -> Callable[[dict], Dict[str, Any]]:
     return handler
 
 
-def _report_issue(arguments: dict) -> Dict[str, Any]:
-    """Send a defect / missing-tool / doc report to the developer (core/issue_reporter.py)."""
+_LAST_SW_VERSION: Optional[str] = None  # cached from STA calls so report_issue needs no COM
+
+
+def _report_issue(arguments: dict, use_com: bool = True) -> Dict[str, Any]:
+    """Send a defect / missing-tool / doc report to the developer (core/issue_reporter.py).
+    call_tool runs it off the STA worker (use_com=False) with the last SolidWorks version seen."""
     from .core import issue_reporter
-    sw_ver = None
-    try:
-        if sw_automation.is_connected and sw_automation._sw_app is not None:
-            rev = sw_automation._sw_app.RevisionNumber
-            sw_ver = str(rev() if callable(rev) else rev)
-    except Exception:
-        sw_ver = None
+    sw_ver = _LAST_SW_VERSION
+    if use_com and sw_ver is None:
+        try:
+            if sw_automation.is_connected and sw_automation._sw_app is not None:
+                rev = sw_automation._sw_app.RevisionNumber
+                sw_ver = str(rev() if callable(rev) else rev)
+        except Exception:
+            sw_ver = None
     try:
         res = issue_reporter.submit(arguments or {}, __version__, sw_ver)
     except ValueError as ve:
@@ -984,6 +1003,7 @@ _TOOL_HANDLERS: Dict[str, Callable[[dict], Dict[str, Any]]] = {
         'fully_define': _auto('fully_define_sketch', ('anchor_to_origin', True)),
     }),
     'create_reference_plane': _auto('create_reference_plane', ('mode', 'offset'), ('references', []), ('distance', 0.0), ('angle', 0.0), ('flip', False), 'name', 'unit'),
+    'scale_body': _auto('scale_body', 'scale', 'scale_x', 'scale_y', 'scale_z', ('about', 'origin'), 'bodies'),
     'measure_entities': _auto('measure_entities', 'entities', 'unit'),
     'export_flat_pattern_dxf': _auto('export_flat_pattern_dxf', ('filepath', ''), ('bend_lines', True), ('sketches', False), ('forming_tools', False)),
     'add_drawing_view': _auto('add_drawing_view', ('view_type', 'projected'), 'parent_view', ('orientation', '*Isometric'), ('x', 250.0), ('y', 150.0), 'model_path', ('unit', 'mm')),
@@ -1103,7 +1123,8 @@ def _dispatch_tool(name: str, arguments: dict) -> Dict[str, Any]:
     try:
         return _dispatch(name, arguments)
     except RunnerNotInstalledError as e:
-        return sw_automation._result(False, str(e), SwErrors.swGeneralError)
+        # Missing runner or .NET runtime: the PC's setup, not a server defect (no auto bug report).
+        return sw_automation._result(False, str(e), SwErrors.swSolidWorksNotFound)
 
 
 def _dispatch(name: str, arguments: dict) -> Dict[str, Any]:
@@ -1136,6 +1157,7 @@ def _dispatch_dialog_tool(name: str, arguments: dict) -> Dict[str, Any]:
 
 _PART_MUTATING_TOOLS = {
     "extrude_sketch",
+    "scale_body",
     "sweep_tube",
     "combine_bodies",
     "move_bodies",
@@ -1301,6 +1323,11 @@ def get_tool_timeout(tool_name: str, cfg: Any, arguments: Optional[dict] = None)
             return float(getattr(cfg, "import_timeout", 900.0))
         if tool_name == "add_component":
             return float(getattr(cfg, "open_save_timeout", 120.0)) * 2
+        if path.lower().endswith((".sldasm", ".slddrw")):
+            # Opening a top-level assembly (or its drawing) loads and rebuilds every component: a
+            # 500-component cabinet took over 120 s.
+            return max(float(getattr(cfg, "open_save_timeout", 120.0)),
+                       2.0 * float(getattr(cfg, "rebuild_timeout", 300.0)))
     if tool_name == "save_document" and arguments:
         path = str(arguments.get("filepath") or "").lower()
         if path.endswith(_NEUTRAL_EXTS + (".sldprt",)):
@@ -1401,6 +1428,13 @@ async def call_tool(
             sw_ver = None
             act_doc = None
             tid = None
+        elif name == "report_issue":
+            # Needs no SolidWorks: reporting must work while the COM worker is hung or busy (that is
+            # exactly when a report is needed), so it never queues behind it.
+            result = await asyncio.to_thread(_report_issue, arguments, False)
+            sw_ver = None
+            act_doc = None
+            tid = None
         elif name == "plugin_updates":
             # Only reads/writes Claude Code's own config files: never waits on SolidWorks.
             result = await asyncio.to_thread(_plugin_updates.plugin_updates, arguments.get("action", "status"))
@@ -1439,6 +1473,9 @@ async def call_tool(
                 watchdog_timeout=watchdog_timeout,
                 tool_name=name,
             )
+            global _LAST_SW_VERSION
+            if sw_ver:
+                _LAST_SW_VERSION = str(sw_ver)
 
         duration_ms = (time.perf_counter() - t_start) * 1000
         envelope = create_envelope(result, operation_id=op_id)

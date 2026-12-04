@@ -100,6 +100,7 @@ class CapabilityInspector:
         },
         "motion": {
             "prog_ids": ["SWMotion.SWMotionAddIn", "Motion.Addin"],
+            "files": ["cmotionsw.dll"],  # no ProgID on 2025/2026; the add-in DLL is in the install root
             "name": "SOLIDWORKS Motion",
         },
     }
@@ -190,9 +191,17 @@ class CapabilityInspector:
                 # Check add-ins
                 for addin_key, addin_meta in cls.ADDINS_TO_CHECK.items():
                     registered = [p for p in addin_meta["prog_ids"] if cls._progid_registered(p)]
+                    files_found = []
+                    if addin_meta.get("files"):
+                        try:
+                            from ..utils import resolve_solidworks_install_dir
+                            root = resolve_solidworks_install_dir(sw_app)
+                            files_found = [f for f in addin_meta["files"] if (root / f).exists()]
+                        except Exception:
+                            files_found = []
                     entry = {
                         "name": addin_meta["name"],
-                        "installed": bool(registered),
+                        "installed": bool(registered) or bool(files_found),
                         "loaded": False,
                     }
                     for prog_id in registered:

@@ -997,7 +997,8 @@ class FeatureOperations:
         name: str,
         value: float,
         units: Optional[str] = None,
-        config_scope: str = "this_configuration"
+        config_scope: str = "this_configuration",
+        is_mate: bool = False,
     ) -> Dict:
         """
         Set a dimension's value using SystemValue conventions (meters for linear, radians for angular).
@@ -1029,7 +1030,8 @@ class FeatureOperations:
             # A mate distance of 0 is valid (a closed slide, faces touching): allow 0 when the dimension
             # belongs to a mate (MCP-043). Mate names: Distance1, LimitDistance1, Width1 …
             owner = str(name or "").split("@")[1] if "@" in str(name or "") else str(name or "")
-            is_mate_dim = owner.lower().startswith(("distance", "limitdistance", "width", "angle", "limitangle"))
+            # Renamed mates ("Abertura_Molde") are not recognisable by name: callers that drive a mate say so.
+            is_mate_dim = is_mate or owner.lower().startswith(("distance", "limitdistance", "width", "angle", "limitangle"))
             if not is_explicitly_angular and (target_num < 0 or (target_num == 0 and not is_mate_dim)):
                 return self._result(
                     False,
@@ -1413,7 +1415,7 @@ class FeatureOperations:
         return self._result(True, f"{len(names)} body/bodies of '{name}' {verb}: {names}", SwErrors.swSuccess,
                             {"feature": name, "type": type_name, "bodies": names, "hidden": hide})
 
-    def _set_component_suppression(self, doc, name: str, suppress: bool) -> Optional[Dict]:
+    def _set_component_suppression(self, doc, name: str, suppress: bool, config_scope: int = 1) -> Optional[Dict]:
         """Suppress / resolve an assembly component by name or path (MCP-063).
 
         Returns None when no component matches, so the caller falls back to features.
@@ -1430,6 +1432,38 @@ class FeatureOperations:
         if match is None:
             return None
         cname = str(match.Name2)
+        # A component inside a sub-assembly can only change in the sub-assembly's own configuration, which
+        # every top-level configuration that uses it shares: "suppress in this configuration" silently
+        # leaked into all of them (MCP-073). Refuse unless the caller asked for every configuration.
+        parent = None
+        try:
+            parent = get_attr_or_call(match, "GetParent")
+        except Exception:
+            parent = None
+        n_cfg = 1
+        try:
+            n_cfg = int(get_attr_or_call(doc, "GetConfigurationCount") or 1)
+        except Exception:
+            pass
+        nested_note = None
+        if parent is not None:
+            pname = str(get_attr_or_call(parent, "Name2") or "")
+            try:
+                pcfg = str(get_attr_or_call(parent, "ReferencedConfiguration") or "")
+            except Exception:
+                pcfg = ""
+            if int(config_scope or 1) != 2 and n_cfg > 1:
+                return self._result(
+                    False,
+                    f"'{cname}' is inside sub-assembly '{pname}'. SolidWorks can only {('suppress' if suppress else 'unsuppress')} "
+                    f"it in that sub-assembly's configuration '{pcfg}', which all {n_cfg} top-level configurations "
+                    "using it share, so it cannot be limited to the active configuration. Options: change the "
+                    f"top-level component '{cname.split('/')[0]}' instead, or pass config_scope=2 to change it in every "
+                    "configuration (the sub-assembly file must then be saved).",
+                    SwErrors.swInvalidInput,
+                    {"component": cname, "parent": pname, "parent_configuration": pcfg, "top_level_configurations": n_cfg})
+            nested_note = (f"inside sub-assembly '{pname}' (configuration '{pcfg}'): applies to every top-level "
+                           "configuration that uses it; save the sub-assembly to keep it")
         # swComponentSuppressionState_e: 0 = Suppressed, 2 = FullyResolved
         wanted = 0 if suppress else 2
         ret = match.SetSuppression2(wanted)
@@ -1450,9 +1484,9 @@ class FeatureOperations:
             )
         return self._result(
             True,
-            f"Component '{cname}' {verb} in the active configuration",
+            f"Component '{cname}' {verb} " + (nested_note or "in the active configuration"),
             SwErrors.swSuccess,
-            {"component": cname, "suppressed": is_supp},
+            {"component": cname, "suppressed": is_supp, "nested": parent is not None},
         )
 
     def manage_feature(
@@ -1507,7 +1541,8 @@ class FeatureOperations:
 
             target_feat_name = feature_name.strip()
             if action_clean in ("suppress", "unsuppress") and dtype == "Assembly":
-                comp_result = self._set_component_suppression(doc, target_feat_name, action_clean == "suppress")
+                comp_result = self._set_component_suppression(doc, target_feat_name, action_clean == "suppress",
+                                                              config_scope=int(config_scope or 1))
                 if comp_result is not None:
                     return comp_result
             feat = doc.FeatureByName(target_feat_name)
@@ -2563,6 +2598,20 @@ class FeatureOperations:
                              16: 17.5, 20: 22.0, 24: 26.0, 30: 33.0}
                 d_mm = clearance.get(int(nominal), nominal * 1.1)
                 diam_m = d_mm / 1000.0
+            if diam_m == DEFAULT and htype_int == 2 and not nominal:
+                # A drill size given as a number ('6.6', 'Ø6.6', '6.6 mm', '0.25"'): that is the diameter.
+                m_drill = _re.match(r"^\s*[Øø⌀]?\s*(\d+(?:[.,]\d+)?)\s*(mm|in|inch|\")?\s*$", str(size), _re.I)
+                if m_drill:
+                    val = float(m_drill.group(1).replace(",", "."))
+                    u = m_drill.group(2)
+                    diam_m = (val * 0.0254 if u and u.lower() in ("in", "inch", '"')
+                              else self._units.to_meters(val, unit if u is None else "mm"))
+                else:
+                    return self._result(
+                        False,
+                        f"create_hole_wizard: size '{size}' is not an M-size (e.g. 'M6') or a drill diameter "
+                        "(e.g. '6.6'); for a plain hole pass one of those, or `diameter`.",
+                        SwErrors.swInvalidParameter)
             depth_m = self._units.to_meters(depth, unit) if depth else DEFAULT
 
             # Tapped blind hole: `Depth` is the tap-drill depth; the thread depth (`Length`) defaulted
@@ -2603,7 +2652,7 @@ class FeatureOperations:
             # from a circle on the face instead, as hole_linear does.
             if feat is None and htype_int == 2 and target_m is not None and diam_m != DEFAULT:
                 return self._plain_hole_by_cut(doc, target_m, diam_m, depth_m if end_int == 0 else None,
-                                               size, nominal, bool(diameter))
+                                               size, nominal, bool(diameter), hole_type=str(hole_type))
 
             ok, post_msg, post_diag = verify_mutation_post_condition(doc, feat, pre_state, "feature")
             if not ok:
@@ -2704,7 +2753,8 @@ class FeatureOperations:
             return self._result(False, f"create_hole_wizard error: {e}", SwErrors.swGeneralError)
 
     def _plain_hole_by_cut(self, doc: Any, target_m: List[float], diam_m: float, depth_m: Optional[float],
-                           size: str, nominal: Optional[float], explicit_diameter: bool) -> Dict:
+                           size: str, nominal: Optional[float], explicit_diameter: bool,
+                           hole_type: str = "hole") -> Dict:
         """Plain round hole at a world point on a planar face: sketch circle + cut (blind or through all)."""
         p_mm = [v * 1000.0 for v in target_m]
         sk = self.create_sketch_on_face(x=p_mm[0], y=p_mm[1], z=p_mm[2], unit="mm")
@@ -2741,7 +2791,8 @@ class FeatureOperations:
                   f"at {[round(v, 4) for v in p_mm]} mm (cut feature; Hole Wizard does not create plain holes "
                   "through the API)",
             SwErrors.swSuccess,
-            {"feature_name": name, "hole_type": "hole", "size": size, "diameter_mm": d_mm,
+            {"feature_name": name, "hole_type": hole_type, "size": size, "diameter_mm": d_mm,
+             "hole_wizard_feature": False,
              "hole_center_mm": [round(v, 4) for v in p_mm], "method": "sketch circle + cut",
              "geometry_delta": (cut.get("data") or {}).get("geometry_delta")})
 

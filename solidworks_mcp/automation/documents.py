@@ -310,6 +310,23 @@ class DocumentOperations:
 
     NEUTRAL_IMPORT_EXTENSIONS = {".step", ".stp", ".stl", ".iges", ".igs", ".x_t", ".x_b", ".sat"}
 
+    @staticmethod
+    def _save_error_text(code: Any) -> str:
+        """Names of the swFileSaveError_e bits set in an error code."""
+        from ..constants import SwFileSaveError
+        try:
+            c = int(code)
+        except (TypeError, ValueError):
+            return "unknown"
+        names = [e.name for e in SwFileSaveError if c & int(e)]
+        return ", ".join(names) or "no error bits"
+
+    @staticmethod
+    def _import_error_code(message: str) -> int:
+        """A file with no solid or surface geometry is the file's content, not a server fault: report it
+        as an unsuitable file (not auto-filed as a bug)."""
+        return int(SwErrors.swInvalidFileType if "only wireframe" in (message or "") else SwErrors.swFileLoadError)
+
     def _import_neutral_file(self, filepath: str):
         """
         Import a STEP/IGES/Parasolid/... file as a new unsaved document (ISldWorks.LoadFile4).
@@ -359,7 +376,7 @@ class DocumentOperations:
                                      "type": "Assembly" if ext == ".SLDASM" else "Part"})
         doc, import_err = self._import_neutral_file(filepath)
         if doc is None:
-            return self._result(False, import_err, SwErrors.swFileLoadError)
+            return self._result(False, import_err, self._import_error_code(import_err))
         dtype = self.get_document_type(doc)
         native = os.path.join(folder, stem + (".SLDASM" if dtype == "Assembly" else ".SLDPRT"))
         errors = byref_int(0)
@@ -421,7 +438,7 @@ class DocumentOperations:
                 doc, import_err = self._import_neutral_file(filepath)
                 if doc is None:
                     # OpenDoc6 cannot read these formats; falling back to it only hid the real reason.
-                    return self._result(False, import_err, SwErrors.swFileLoadError)
+                    return self._result(False, import_err, self._import_error_code(import_err))
                 title = self._get_doc_title(doc)
                 dtype = self.get_document_type(doc)
                 native_ext = ".SLDASM" if dtype == "Assembly" else ".SLDPRT"
@@ -653,7 +670,8 @@ class DocumentOperations:
                 
                 saved = False
                 method_used = ""
-                
+                attempts = []  # why each method failed, reported if all do
+
                 # Method 0: doc.SaveAs3 (standard SW 2025 SaveAs with silent options)
                 try:
                     # Options: swSaveAsOptions_Silent = 1 (do not use 2, which is swSaveAsOptions_Copy)
@@ -661,8 +679,11 @@ class DocumentOperations:
                     if res == 0:
                         saved = True
                         method_used = "SaveAs3"
+                    else:
+                        attempts.append(f"SaveAs3 returned {res} ({self._save_error_text(res)})")
                 except Exception as e:
                     logger.debug(f"doc.SaveAs3 failed: {e}")
+                    attempts.append(f"SaveAs3: {e}")
 
                 # Method 1: doc.SaveAs
                 if not saved:
@@ -687,8 +708,12 @@ class DocumentOperations:
                         if result and errors.value == 0:
                             saved = True
                             method_used = "Extension.SaveAs"
+                        else:
+                            attempts.append(f"Extension.SaveAs errors={errors.value} "
+                                            f"({self._save_error_text(errors.value)}), warnings={warnings.value}")
                     except Exception as e:
                         logger.debug(f"Extension.SaveAs failed: {e}")
+                        attempts.append(f"Extension.SaveAs: {e}")
                 
                 # Method 3: Extension.SaveAs2
                 if not saved:
@@ -706,8 +731,24 @@ class DocumentOperations:
                         logger.debug(f"Extension.SaveAs2 failed: {e}")
                 
                 if not saved:
-                    return self._result(False, "Save failed - all methods attempted",
-                                      SwErrors.swFileSaveError)
+                    hints = []
+                    if os.path.exists(filepath):
+                        try:
+                            with open(filepath, "ab"):
+                                pass
+                        except OSError:
+                            hints.append("the file exists and is locked or read-only (open in another program, "
+                                         "or a OneDrive/antivirus lock)")
+                    if dir_path and not os.access(dir_path, os.W_OK):
+                        hints.append(f"the folder {dir_path} is not writable")
+                    if len(filepath) > 255:
+                        hints.append("the path is longer than 255 characters")
+                    return self._result(
+                        False,
+                        "Save failed with every method"
+                        + (f": {'; '.join(hints)}" if hints else "")
+                        + (f". Details: {' | '.join(attempts)}" if attempts else "."),
+                        SwErrors.swFileSaveError, {"path": filepath, "attempts": attempts, "hints": hints})
                 
                 return self._result(True, f"Saved: {filepath} [{method_used}]",
                                   SwErrors.swSuccess,

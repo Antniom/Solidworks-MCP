@@ -236,6 +236,28 @@ class InspectionOperations:
                 pass
             return False
 
+    def _restore_sw_window(self) -> Dict[str, Any]:
+        """Make the SolidWorks main window visible and not minimized (image export draws nothing otherwise)."""
+        state: Dict[str, Any] = {}
+        try:
+            app = self._sw_app
+            if app is not None and not bool(get_attr_or_call(app, "Visible")):
+                state["hidden"] = True
+                app.Visible = True
+                state["restored"] = True
+            frame = get_attr_or_call(app, "Frame") if app is not None else None
+            hwnd = int(get_attr_or_call(frame, "GetHWnd")) if frame is not None else 0
+            if hwnd:
+                import win32gui
+                import win32con
+                if win32gui.IsIconic(hwnd):
+                    state["minimized"] = True
+                    win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
+                    state["restored"] = True
+        except Exception as e:
+            state["error"] = str(e)
+        return state
+
     def capture_viewport(
         self,
         filepath: Optional[str] = None,
@@ -437,11 +459,38 @@ class InspectionOperations:
                 except Exception:
                     pass
 
+            state: Dict[str, Any] = {}
             if not saved or not os.path.exists(filepath):
+                # Image export needs a window that is drawn. A minimized or hidden SolidWorks (long
+                # automated runs, a restart) makes every save method fail: restore it once and retry.
+                state = self._restore_sw_window()
+                if state.get("restored"):
+                    try:
+                        doc.GraphicsRedraw2()
+                        time.sleep(0.5)
+                        doc.SaveAs3(filepath, 0, 2)
+                        saved = os.path.exists(filepath) and os.path.getsize(filepath) > 0
+                        blank = saved and _is_blank(filepath)
+                    except Exception as e:
+                        logger.debug(f"capture retry after restoring the window failed: {e}")
+            if not saved or not os.path.exists(filepath):
+                folder = os.path.dirname(filepath)
+                why = []
+                if state.get("minimized") or state.get("hidden"):
+                    why.append("the SolidWorks window was " + ("minimized" if state.get("minimized") else "hidden")
+                               + " and could not be restored")
+                if folder and not os.access(folder, os.W_OK):
+                    why.append(f"the folder {folder} is not writable")
+                if os.path.exists(filepath):
+                    why.append("a file with that name exists and could not be replaced (locked?)")
                 return self._result(
                     False,
-                    f"Failed to capture viewport to image '{filepath}'",
+                    f"Failed to capture viewport to image '{filepath}'"
+                    + (f": {'; '.join(why)}" if why else
+                       " (SolidWorks wrote no image with any save method; check that its window is visible "
+                       "and not covered by a modal dialog, then try again)"),
                     SwErrors.swExportError,
+                    {"window": state},
                 )
 
             size_bytes = os.path.getsize(filepath)

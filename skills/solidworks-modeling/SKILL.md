@@ -123,7 +123,8 @@ wrong way, shows up here first.
     (`merge: false` keeps the copy separate). Model half of a symmetric part, then mirror.
 - **Holes:** for a standard fastener size, use `create_hole_wizard {"size": "M6", "point": [x, y, z]}` with the
   hole centre on a planar face (or select that point first with `select {"by": "point", "target_type": "face"}`).
-  Check `hole_center_mm` in the result. The fastener comes from `standard` + `hole_type`; `fastener_type` is
+  Check `hole_center_mm` in the result. A plain drilled hole (`hole_type` "hole", size "M6" or a drill
+  diameter like "6.6") comes out as a cut feature, because the SolidWorks API refuses plain Hole Wizard holes. The fastener comes from `standard` + `hole_type`; `fastener_type` is
   ignored. The feature is named like "CBORE for M6 Hex Socket Head Cap Screw1": take the name from the
   result before patterning it.
   A circular pattern uses a pre-selected axis, otherwise the largest cylindrical face.
@@ -132,6 +133,8 @@ wrong way, shows up here first.
 - `fillet_edges` / `chamfer_edges` act on the current selection. A `select` that matches nothing clears the
   selection, so the fillet then fails instead of acting on stale edges. Check `total_selection_count` in the
   select result before a multi-edge fillet.
+- `scale_body {"scale": 1.015}` scales the solid bodies (about the origin, or `"about": "centroid"`; or
+  `scale_x`/`scale_y`/`scale_z`), e.g. mold shrinkage compensation (1 + shrinkage).
 - `sweep_tube {"points": [[0, 0, 0], [0, 0, 100], [80, 0, 100]], "diameter": 8, "bend_radius": 15}` sweeps a
   round solid along a 3D polyline (pipes, wire rods, harnesses). `merge: false` keeps it as a separate body.
 - `combine_bodies {"operation": "subtract", "main_body": 1, "tool_bodies": [2, 3]}` (also `add`,

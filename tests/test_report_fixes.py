@@ -81,7 +81,15 @@ def test_dxf_extent_reads_header(tmp_path):
     f.write_text("0\nSECTION\n2\nHEADER\n9\n$EXTMIN\n10\n-1.5\n20\n2.0\n30\n0.0\n"
                  "9\n$EXTMAX\n10\n98.5\n20\n85.712\n30\n0.0\n0\nENDSEC\n", encoding="utf-8")
     assert reference_geometry.ReferenceGeometryOperations._dxf_extent(str(f)) == {
-        "flat_width_mm": 100.0, "flat_height_mm": 83.712}
+        "flat_width_mm": 100.0, "flat_height_mm": 83.712, "extent_source": "header"}
+
+
+def test_dxf_extent_measures_geometry_not_text(tmp_path):
+    # A stale header and the Educational-edition watermark (MTEXT below the part) must not count.
+    f = tmp_path / "flat.dxf"
+    f.write_text(chr(10).join(['0', 'SECTION', '2', 'HEADER', '9', '$EXTMIN', '10', '0', '20', '0', '9', '$EXTMAX', '10', '338', '20', '500', '0', 'ENDSEC', '0', 'SECTION', '2', 'ENTITIES', '0', 'LINE', '8', '0', '10', '0.0', '20', '0.0', '11', '100.0', '21', '0.0', '0', 'LINE', '8', '0', '10', '100.0', '20', '0.0', '11', '100.0', '21', '60.0', '0', 'ARC', '8', '0', '10', '50.0', '20', '60.0', '40', '5.0', '0', 'MTEXT', '8', '0', '10', '0.0', '20', '-8.27', '1', 'For Instructional Use Only.', '0', 'ENDSEC', '0', 'EOF']), encoding="utf-8")
+    assert reference_geometry.ReferenceGeometryOperations._dxf_extent(str(f)) == {
+        "flat_width_mm": 100.0, "flat_height_mm": 65.0, "extent_source": "entities"}
 
 
 def test_addin_lookup_by_title_and_alias(monkeypatch):
@@ -217,3 +225,44 @@ def test_drawing_unit_is_not_auto_filled():
     from solidworks_mcp.tool_schemas import length_unit_arguments
     assert "unit" not in length_unit_arguments("create_drawing_from_model")  # x/y stay metres by default
     assert "unit" in length_unit_arguments("add_drawing_view")
+
+
+def test_runner_reports_missing_dotnet_runtime(tmp_path, monkeypatch):
+    from solidworks_mcp.core import mecagent_runner as m
+    exe = tmp_path / "MecAgent.SolidWorks.Runner.exe"
+    exe.write_bytes(b"")
+    (tmp_path / "MecAgent.SolidWorks.Runner.runtimeconfig.json").write_text(
+        '{"runtimeOptions": {"frameworks": [{"name": "Microsoft.NETCore.App", "version": "10.0.0"}]}}',
+        encoding="utf-8")
+    monkeypatch.setattr(m, "_dotnet_roots", lambda: [tmp_path / "no-dotnet"])
+    msg = m.missing_dotnet_frameworks(str(exe))
+    assert msg and ".NET 10" in msg and "detail='list'" in msg
+    shared = tmp_path / "dn" / "shared" / "Microsoft.NETCore.App" / "10.0.9"
+    shared.mkdir(parents=True)
+    monkeypatch.setattr(m, "_dotnet_roots", lambda: [tmp_path / "dn"])
+    assert m.missing_dotnet_frameworks(str(exe)) is None
+
+
+def test_motion_addin_maps_to_cmotionsw():
+    rels = diagnostics.KNOWN_ADDINS["motion"]
+    assert rels[0] == "cmotionsw.dll"
+
+
+def test_save_error_bits_are_named():
+    from solidworks_mcp.automation.documents import DocumentOperations as D
+    assert "swReadOnlySaveError" in D._save_error_text(2) and "swFileLockError" in D._save_error_text(16)
+    from solidworks_mcp.constants import SwErrors
+    assert D._import_error_code("The file contains only wireframe curves") == int(SwErrors.swInvalidFileType)
+    assert D._import_error_code("translator failed") == int(SwErrors.swFileLoadError)
+
+
+def test_assembly_open_gets_a_longer_timeout():
+    from solidworks_mcp.config import get_config
+    cfg = get_config()
+    assert server.get_tool_timeout("open_document", cfg, {"filepath": "C:/x/top.SLDASM"}) >= 300
+    assert server.get_tool_timeout("open_document", cfg, {"filepath": "C:/x/p.SLDPRT"}) <= 120
+
+
+def test_new_tool_schemas_accept_scale_body():
+    assert server._validate_tool_arguments("scale_body", {"scale": 1.015}) is None
+    assert server._validate_tool_arguments("scale_body", {"scale": 0}) is not None

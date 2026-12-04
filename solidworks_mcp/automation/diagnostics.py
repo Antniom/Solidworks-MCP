@@ -32,7 +32,9 @@ KNOWN_ADDINS = {
     "swbrowser": r"Toolbox\SwBrowser.dll",
     "swtoolbox": r"Toolbox\SwBrowser.dll",
     "routing": r"Routing\routing.dll",
-    "motion": r"Motion\motion.dll",
+    # SOLIDWORKS Motion is cmotionsw.dll in the install root (2025/2026); older paths kept as fallbacks.
+    "motion": (r"cmotionsw.dll", r"Motion\cmotionsw.dll", r"Motion\motion.dll"),
+    "solidworks motion": (r"cmotionsw.dll", r"Motion\cmotionsw.dll"),
 }
 
 # PhotoView 360 was retired in SOLIDWORKS 2024 (renders come from SOLIDWORKS Visualize).
@@ -219,26 +221,21 @@ class DiagnosticOperations:
                 # Find SolidWorks install root dynamically
                 from ..utils import resolve_solidworks_install_dir
                 install_dir = resolve_solidworks_install_dir(self.app)
-                candidate = install_dir / KNOWN_ADDINS[norm_name]
-                if candidate.exists():
-                    dll_path = str(candidate)
+                rels = KNOWN_ADDINS[norm_name]
+                rels = (rels,) if isinstance(rels, str) else tuple(rels)
+                roots = [install_dir] + [Path(r) for r in (
+                    r"C:\Program Files\SOLIDWORKS Corp\SOLIDWORKS",
+                    r"C:\Program Files\SolidWorks Corp\SolidWorks",
+                    r"D:\Program Files\SOLIDWORKS Corp\SOLIDWORKS",
+                    r"E:\Program Files\SOLIDWORKS Corp\SOLIDWORKS",
+                )]
+                tried = [root / rel for root in roots for rel in rels]
+                found_cand = next((str(c) for c in tried if c.exists()), None)
+                if found_cand:
+                    dll_path = found_cand
                 else:
-                    # Try other common drive installations
-                    found_cand = None
-                    for alt_root in [
-                        r"C:\Program Files\SOLIDWORKS Corp\SOLIDWORKS",
-                        r"C:\Program Files\SolidWorks Corp\SolidWorks",
-                        r"D:\Program Files\SOLIDWORKS Corp\SOLIDWORKS",
-                        r"E:\Program Files\SOLIDWORKS Corp\SOLIDWORKS",
-                    ]:
-                        def_candidate = Path(alt_root) / KNOWN_ADDINS[norm_name]
-                        if def_candidate.exists():
-                            found_cand = str(def_candidate)
-                            break
-                    if found_cand:
-                        dll_path = found_cand
-                    else:
-                        return False, f"Could not find add-in DLL for '{name_or_path}' at {candidate}", None
+                    return False, (f"Add-in '{name_or_path}' is not installed here: none of "
+                                   f"{', '.join(str(install_dir / r) for r in rels)} exists."), {"not_installed": True}
 
             if not os.path.exists(dll_path):
                 return False, f"Add-in DLL path does not exist: {dll_path}", None
@@ -331,7 +328,8 @@ class DiagnosticOperations:
             elif (data or {}).get("retired") or "no registered add-in matches" in msg.lower() \
                     or "matches several add-ins" in msg.lower():
                 err_code = SwErrors.swInvalidParameter  # the caller's choice, not a server fault
-            elif "not registered in this installation" in msg or (data or {}).get("return_code") == 7:
+            elif ("not registered in this installation" in msg or (data or {}).get("return_code") == 7
+                  or (data or {}).get("not_installed")):
                 # Not installed or not licensed here (e.g. Toolbox on Student editions): the PC's
                 # setup, not a server defect, so it must not be filed as a bug report.
                 err_code = SwErrors.swSolidWorksNotFound

@@ -713,7 +713,9 @@ def _build_tools() -> List[Tool]:
             description=("Create a standard Hole Wizard hole (IFeatureManager.HoleWizard5) on a planar face. The hole is "
                          "centred on `point` (world [x, y, z] on the face), or else on the point last picked with "
                          "select {by: point, target_type: face}. The result gives feature_name (e.g. 'CBORE for M6 Hex "
-                         "Socket Head Cap Screw1') and hole_center_mm, the measured axis position."),
+                         "Socket Head Cap Screw1') and hole_center_mm, the measured axis position. hole_type 'hole'/'standard' (plain "
+                         "drilled hole; size 'M6' = ISO 273 clearance, or a drill diameter such as '6.6'): SolidWorks' API will "
+                         "not create a plain Hole Wizard feature, so it is cut from a circle (result hole_wizard_feature=false)."),
             inputSchema={
                 "type": "object",
                 "properties": {
@@ -814,6 +816,24 @@ def _build_tools() -> List[Tool]:
                 },
                 "required": ["references"],
                 "additionalProperties": False,
+            }
+        ),
+        Tool(
+            name="scale_body",
+            description=("Scale solid bodies with a Scale feature: `scale` for all axes, or scale_x/scale_y/scale_z, about "
+                         "the model origin or each body's centroid. For mold shrinkage compensation use 1 + shrinkage "
+                         "(1.015 for 1.5 %). Default: every solid body. Returns the box before/after and the measured ratio."),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "scale": {"type": "number", "exclusiveMinimum": 0, "description": "Uniform factor"},
+                    "scale_x": {"type": "number", "exclusiveMinimum": 0},
+                    "scale_y": {"type": "number", "exclusiveMinimum": 0},
+                    "scale_z": {"type": "number", "exclusiveMinimum": 0},
+                    "about": {"type": "string", "enum": ["origin", "centroid"], "default": "origin"},
+                    "bodies": {"type": "array", "items": {"type": "string"}, "description": "Body names (list_topology kind='bodies')"},
+                },
+                "required": [],
             }
         ),
         Tool(

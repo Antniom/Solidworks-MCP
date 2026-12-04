@@ -41,6 +41,68 @@ class RunnerNotInstalledError(FileNotFoundError):
     """Raised when a runner-backed tool is used but no runner executable can be found."""
 
 
+DOTNET_MISSING_MESSAGE = (
+    "The .NET runner needs the .NET {need} Desktop Runtime (Microsoft.NETCore.App and Microsoft.WindowsDesktop.App "
+    "{need}.x), which is not installed on this PC{found}. Install the '.NET Desktop Runtime {need}' (x64) from "
+    "https://dotnet.microsoft.com/download/dotnet/{need}.0 and call the tool again. Until then use the modes that do not "
+    "need the runner: get_feature_tree detail='list', capture_viewport mode='view', execute_code language='python'."
+)
+
+
+def _dotnet_roots() -> List[Path]:
+    roots = []
+    for env in ("DOTNET_ROOT", "DOTNET_ROOT(x86)"):
+        if os.environ.get(env):
+            roots.append(Path(os.environ[env]))
+    for env in ("ProgramFiles", "ProgramW6432"):
+        if os.environ.get(env):
+            roots.append(Path(os.environ[env]) / "dotnet")
+    roots.append(Path.home() / ".dotnet")
+    out, seen = [], set()
+    for r in roots:
+        k = str(r).lower()
+        if k not in seen:
+            seen.add(k)
+            out.append(r)
+    return out
+
+
+def missing_dotnet_frameworks(runner_exe: str) -> Optional[str]:
+    """
+    The runner is framework-dependent (its runtimeconfig.json lists the frameworks). When one is not
+    installed, the apphost prints 'You must install .NET' and exits, and the host used to wait 90 s
+    for a 'ready' line that never came. Returns an error message, or None when the frameworks are present
+    or this cannot be checked (a self-contained runner, unreadable config).
+    """
+    try:
+        exe = str(Path(runner_exe))
+        cfg_path = Path((exe[:-4] if exe.lower().endswith(".exe") else exe) + ".runtimeconfig.json")
+        if not cfg_path.exists() or (Path(runner_exe).parent / "coreclr.dll").exists():
+            return None  # self-contained, or nothing to check
+        opts = json.loads(cfg_path.read_text(encoding="utf-8-sig")).get("runtimeOptions", {})
+        frameworks = opts.get("frameworks") or ([opts["framework"]] if opts.get("framework") else [])
+        missing, found_any = [], []
+        for fw in frameworks:
+            name, ver = fw.get("name"), str(fw.get("version", "0"))
+            major = ver.split(".")[0]
+            have = []
+            for root in _dotnet_roots():
+                d = root / "shared" / name
+                if d.is_dir():
+                    have += [v.name for v in d.iterdir() if v.is_dir()]
+            found_any += [f"{name} {v}" for v in have]
+            if not any(v.split(".")[0] == major for v in have):
+                missing.append((name, major))
+        if not missing:
+            return None
+        need = missing[0][1]
+        found = f" (found: {', '.join(sorted(set(found_any)))})" if found_any else " (no .NET runtime found)"
+        return DOTNET_MISSING_MESSAGE.format(need=need, found=found)
+    except Exception as ex:  # never block the runner over the check itself
+        logger.debug(f"dotnet framework check skipped: {ex}")
+        return None
+
+
 # ============================================================================
 # Win32 Job Object Helper (auto-terminates child runner if parent exits)
 # ============================================================================
@@ -587,6 +649,7 @@ class MecAgentRunnerBridge:
         self._bound_pid: int = -1
         self._bound_info: Dict[str, Any] = {}
         self._last_com_fault: Optional[Dict[str, Any]] = None
+        self._stderr_tail: List[str] = []
 
     @staticmethod
     def _resolve_runner_exe(explicit_path: Optional[str] = None) -> str:
@@ -636,6 +699,10 @@ class MecAgentRunnerBridge:
 
             if not os.path.exists(self._runner_exe):
                 raise RunnerNotInstalledError(RUNNER_NOT_INSTALLED_MESSAGE)
+            missing = missing_dotnet_frameworks(self._runner_exe)
+            if missing:
+                raise RunnerNotInstalledError(missing)
+            self._stderr_tail = []
 
             # Create two anonymous pipes:
             # 1) host_to_runner: runner reads r_in, host writes w_in
@@ -734,11 +801,28 @@ class MecAgentRunnerBridge:
             )
             t_stderr.start()
 
-        if not self._ready_event.wait(timeout=timeout):
-            self.shutdown()
-            raise TimeoutError(
-                f"MecAgent.SolidWorks.Runner did not emit 'ready' within {timeout}s"
-            )
+        # Wait for 'ready', but stop at once if the runner process exits (missing runtime, crash):
+        # it used to cost the full timeout and then leave callers with a bare "did not emit ready".
+        deadline = time.monotonic() + float(timeout)
+        while not self._ready_event.wait(timeout=0.25):
+            proc = self._proc
+            exited = proc is not None and proc.poll() is not None
+            if exited or time.monotonic() >= deadline:
+                time.sleep(0.2)  # let the stderr reader catch the last lines
+                tail = chr(10).join(self._stderr_tail[-12:]).strip()
+                code = proc.returncode if exited else None
+                self.shutdown()
+                if exited and ("install .NET" in tail or "framework" in tail.lower()
+                               or "hostfxr" in tail.lower()):
+                    raise RunnerNotInstalledError(
+                        DOTNET_MISSING_MESSAGE.format(need="10", found="") + f" Runner output: {tail[:600]}")
+                if exited:
+                    raise RuntimeError(
+                        f"MecAgent.SolidWorks.Runner exited during start-up (exit code {code})"
+                        + (f": {tail[:800]}" if tail else " without output."))
+                raise TimeoutError(
+                    f"MecAgent.SolidWorks.Runner did not emit 'ready' within {timeout}s"
+                    + (f". Runner output: {tail[:800]}" if tail else " (it printed nothing)."))
 
         if self._ready_info.get("error"):
             logger.warning(f"MecAgent runner reported startup error: {self._ready_info.get('error')}")
@@ -797,6 +881,9 @@ class MecAgentRunnerBridge:
                 line = raw_line.decode("utf-8", errors="replace").rstrip()
                 if line:
                     logger.debug(f"[MecAgentRunner:stderr] {line}")
+                    self._stderr_tail.append(line)
+                    if len(self._stderr_tail) > 60:
+                        del self._stderr_tail[:-60]
         except Exception:
             pass
 

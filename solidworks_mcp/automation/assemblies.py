@@ -420,7 +420,7 @@ class AssemblyOperations:
                     if not ok_sel:
                         # Entities that are not IEntity (e.g. features) use Select4 with a select data object.
                         try:
-                            sd = sel_mgr.CreateSelectData()
+                            sd = get_attr_or_call(sel_mgr, "CreateSelectData")
                             sd.Mark = 1
                             ok_sel = bool(ent.Select4(i > 0, sd))
                         except Exception:
@@ -1302,10 +1302,10 @@ class AssemblyOperations:
             for i in range(n_steps + 1):
                 t = i / float(n_steps)
                 val = float(start_value) + t * (float(end_value) - float(start_value))
-                set_res = self.set_dimension(name=dim_name, value=val, units=unit)
+                set_res = self.set_dimension(name=dim_name, value=val, units=unit, is_mate=True)
                 if not set_res.get("success") and "@" not in constraint_name:
                     first_res = set_res
-                    set_res = self.set_dimension(name=constraint_name, value=val, units=unit)
+                    set_res = self.set_dimension(name=constraint_name, value=val, units=unit, is_mate=True)
                     if not set_res.get("success"):
                         set_res = first_res  # report why the real dimension was refused, not the fallback
                 try:
@@ -1461,6 +1461,7 @@ class AssemblyOperations:
                         value=num_val,
                         units=unit_inferred,
                         config_scope="this_configuration",
+                        is_mate=True,
                     )
 
                 get_attr_or_call(doc, "EditRebuild3")

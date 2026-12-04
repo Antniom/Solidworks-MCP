@@ -311,6 +311,25 @@ class ReferenceGeometryOperations:
                 data.update(self._dxf_extent(filepath) if filepath.lower().endswith(".dxf") else {})
             except Exception:
                 pass
+            # Cross-check against the part's own flat pattern (unfolded body box): a DXF of the folded part
+            # was once reported as "flat size 338 x 500" for a ~1045 x 369 blank.
+            expected = None
+            try:
+                expected = self._flat_pattern_size(doc) if hasattr(self, "_flat_pattern_size") else None
+            except Exception:
+                expected = None
+            if expected and "flat_width_mm" in data:
+                exp = sorted([expected["length_mm"], expected["width_mm"]], reverse=True)
+                got = sorted([data["flat_width_mm"], data["flat_height_mm"]], reverse=True)
+                data["expected_flat_mm"] = exp
+                # The flat body box can include the bend-relief/rounding of the sheet; allow 2 % + 1 mm.
+                if any(abs(g - e) > 0.02 * e + 1.0 for g, e in zip(got, exp)):
+                    return self._result(
+                        False,
+                        f"The DXF written to '{filepath}' measures {got[0]} x {got[1]} mm, but the part's flat pattern "
+                        f"is {exp[0]} x {exp[1]} mm, so it is not the unfolded blank. Check that the part has a single "
+                        "Flat-Pattern feature (get_feature_tree) and rebuilds cleanly, then export again.",
+                        SwErrors.swExportError, data)
             ext_note = (f", flat size {data['flat_width_mm']} x {data['flat_height_mm']} mm"
                         if "flat_width_mm" in data else "")
             return self._result(True, f"Exported flat pattern to '{filepath}' ({size:,} bytes{ext_note})",
@@ -321,9 +340,50 @@ class ReferenceGeometryOperations:
 
     @staticmethod
     def _dxf_extent(path: str) -> Dict[str, Any]:
-        """Width/height of the drawing from the DXF header ($EXTMIN/$EXTMAX), if present."""
+        """
+        Width/height of what the DXF actually draws, from the coordinates of its entities (lines, arcs,
+        circles, polylines, splines). The header's $EXTMIN/$EXTMAX can be stale, so it is only a fallback.
+        """
         with open(path, "r", errors="ignore") as fh:
-            lines = [ln.strip() for ln in fh.read(2_000_000).splitlines()]
+            lines = [ln.strip() for ln in fh.read(20_000_000).splitlines()]
+        pairs = list(zip(lines[0::2], lines[1::2])) if len(lines) % 2 == 0 else list(zip(lines[0::2], lines[1::2]))
+        xs, ys = [], []
+        in_entities = False
+        ent, cur = None, {}
+
+        geometry = {"LINE", "ARC", "CIRCLE", "LWPOLYLINE", "POLYLINE", "VERTEX", "SPLINE", "ELLIPSE"}
+
+        def flush():
+            # Only geometry: text (notes, the Educational-edition watermark) has insertion points too.
+            if ent is None or ent not in geometry:
+                return
+            if ent in ("CIRCLE", "ARC") and "10" in cur and "40" in cur:
+                cx, cy, r = cur["10"][0], cur["20"][0], cur["40"][0]
+                xs.extend([cx - r, cx + r]); ys.extend([cy - r, cy + r])
+            else:
+                for kx, ky in (("10", "20"), ("11", "21")):
+                    xs.extend(cur.get(kx, [])); ys.extend(cur.get(ky, []))
+
+        for code, val in pairs:
+            if code == "2" and val == "ENTITIES":
+                in_entities = True
+                continue
+            if not in_entities:
+                continue
+            if code == "0":
+                flush()
+                if val == "ENDSEC":
+                    break
+                ent, cur = val, {}
+                continue
+            if code in ("10", "20", "11", "21", "40"):
+                try:
+                    cur.setdefault(code, []).append(float(val))
+                except ValueError:
+                    pass
+        if xs and ys:
+            return {"flat_width_mm": round(max(xs) - min(xs), 3), "flat_height_mm": round(max(ys) - min(ys), 3),
+                    "extent_source": "entities"}
         vals = {}
         for key in ("$EXTMIN", "$EXTMAX"):
             if key in lines:
@@ -335,5 +395,6 @@ class ReferenceGeometryOperations:
                 vals[key] = pair
         if "$EXTMIN" in vals and "$EXTMAX" in vals and len(vals["$EXTMIN"]) == 2 and len(vals["$EXTMAX"]) == 2:
             return {"flat_width_mm": round(vals["$EXTMAX"]["10"] - vals["$EXTMIN"]["10"], 3),
-                    "flat_height_mm": round(vals["$EXTMAX"]["20"] - vals["$EXTMIN"]["20"], 3)}
+                    "flat_height_mm": round(vals["$EXTMAX"]["20"] - vals["$EXTMIN"]["20"], 3),
+                    "extent_source": "header"}
         return {}

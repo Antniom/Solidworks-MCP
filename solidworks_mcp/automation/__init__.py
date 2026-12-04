@@ -24,6 +24,7 @@ from .diagnostics import DiagnosticOperations
 from .sheet_metal import SheetMetalOperations
 from .sketch_constraints import SketchConstraintOperations
 from .reference_geometry import ReferenceGeometryOperations
+from .body_ops import BodyOperations
 
 
 class SolidWorksAutomation(_BaseAutomation, DocumentOperations,
@@ -31,7 +32,8 @@ class SolidWorksAutomation(_BaseAutomation, DocumentOperations,
                            InspectionOperations, AssemblyOperations,
                            DrawingOperations, SimulationOperations, ThermalOperations, ToolboxOperations,
                            DiagnosticOperations, SheetMetalOperations,
-                           SketchConstraintOperations, ReferenceGeometryOperations):
+                           SketchConstraintOperations, ReferenceGeometryOperations,
+                           BodyOperations):
     """
     Complete SolidWorks automation class
     
