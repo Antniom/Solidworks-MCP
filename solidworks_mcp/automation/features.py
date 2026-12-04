@@ -1030,7 +1030,7 @@ class FeatureOperations:
             # A mate distance of 0 is valid (a closed slide, faces touching): allow 0 when the dimension
             # belongs to a mate (MCP-043). Mate names: Distance1, LimitDistance1, Width1 …
             owner = str(name or "").split("@")[1] if "@" in str(name or "") else str(name or "")
-            # Renamed mates ("Abertura_Molde") are not recognisable by name: callers that drive a mate say so.
+            # A mate the user renamed (any name) is not recognisable by name: callers that drive a mate say so.
             is_mate_dim = is_mate or owner.lower().startswith(("distance", "limitdistance", "width", "angle", "limitangle"))
             if not is_explicitly_angular and (target_num < 0 or (target_num == 0 and not is_mate_dim)):
                 return self._result(
