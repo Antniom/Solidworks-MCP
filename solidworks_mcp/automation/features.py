@@ -456,6 +456,9 @@ class FeatureOperations:
             # Mass properties read as 0 while a sketch is being edited; retake the
             # starting volume now that the sketch is closed.
             self._recapture_pre_volume(doc, pre_state)
+            # The post-condition only measures volume in parts; in an assembly a cut that removed
+            # nothing reported success (seen with a sketch drawn off the component). Measure here.
+            asm_vol_before = self._assembly_volume_mm3(doc) if is_assembly else None
 
             # Determine end condition (values from swEndConditions_e in the interop DLL)
             if through_all:
@@ -582,6 +585,22 @@ class FeatureOperations:
                              f"profile crosses those components"
                              + ("" if (through_all or both_directions or reverse_dir is not None) else
                                 ", and pass reverse_dir (a scoped one-sided cut cannot try both sides)"))
+            if ok and asm_vol_before is not None:
+                asm_vol_after = self._assembly_volume_mm3(doc)
+                if asm_vol_after is not None:
+                    removed = round(asm_vol_before - asm_vol_after, 3)
+                    post_diag = dict(post_diag or {})
+                    post_diag["assembly_volume_removed_mm3"] = removed
+                    if removed <= 1e-3:
+                        ok = False
+                        post_msg = (f"feature '{getattr(feat, 'Name', '')}' was created but removed no material from "
+                                    f"the assembly (volume {asm_vol_before:g} -> {asm_vol_after:g} mm3). Check that the "
+                                    f"profile lies over the component (sketch coordinates are sketch-local) and the "
+                                    f"cut direction; delete the feature before retrying")
+                        if scoped:
+                            post_msg += (f". The scoped cut ({', '.join(scope_names)}) removed nothing"
+                                         + ("" if (through_all or both_directions or reverse_dir is not None) else
+                                            "; pass reverse_dir (a scoped one-sided cut cannot try both sides)"))
             if not ok:
                 return self._result(False, f"Cut extrude failed post-condition verification: {post_msg}",
                                   SwErrors.swFeatureError, post_diag)
@@ -660,6 +679,17 @@ class FeatureOperations:
             logger.error(f"Cut extrude error: {e}\n{traceback.format_exc()}")
             return self._result(False, f"Error: {e}", SwErrors.swFeatureError)
     
+    @staticmethod
+    def _assembly_volume_mm3(doc) -> Optional[float]:
+        """Total solid volume of the active assembly in mm3 (None if it cannot be read)."""
+        try:
+            mp = get_attr_or_call(doc, "GetMassProperties")
+            if mp and len(mp) >= 4:
+                return float(mp[3]) * 1e9
+        except Exception as ex:
+            logger.debug(f"assembly volume not read: {ex}")
+        return None
+
     @staticmethod
     def _read_feature_scope(doc, feat) -> Optional[List[str]]:
         """Component names in an assembly feature's scope, or None if it cannot be read."""

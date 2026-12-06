@@ -65,6 +65,12 @@ class SketchOperations:
             empty_callout = win32com.client.VARIANT(pythoncom.VT_DISPATCH, None)
 
             if face_index is not None:
+                if self.get_document_type(doc) == "Assembly":
+                    return self._result(
+                        False,
+                        "face_index only works in a part (it counts the faces of body 1). In an assembly pass "
+                        "face_point: a point on the component face, in assembly coordinates.",
+                        SwErrors.swInvalidParameter)
                 bodies = get_attr_or_call(doc, "GetBodies2", 0, False) or []
                 if not bodies:
                     return self._result(False, "No solid bodies found for face_index selection.", SwErrors.swSelectionError)
@@ -227,23 +233,43 @@ class SketchOperations:
             # Find the face geometrically: the face whose closest point to (x, y, z) is within
             # 0.01 mm. SelectByID2 with a point is a screen pick and missed a point lying exactly
             # on a 1 mm plate's face (MCP-006); prefer planar faces on ties.
-            from ..core.com_compat import get_attr_or_call
-            best, best_d, best_planar = None, None, False
-            for body in (get_attr_or_call(doc, "GetBodies2", 0, False) or []):
-                for f in (get_attr_or_call(body, "GetFaces") or []):
+            from ..core.com_compat import get_attr_or_call, inverse_transform_point
+            best, best_d, best_planar, best_comp = None, None, False, None
+            # (component name or None, bodies, point in that body's model space). An AssemblyDoc has no
+            # GetBodies2: walk the components, whose bodies live in each component's own model space,
+            # so the point is taken there through Component2.Transform2 (MCP-079).
+            search = []
+            if self.get_document_type(doc) == "Assembly":
+                for comp in (doc.GetComponents(False) or ()):
                     try:
-                        cp = f.GetClosestPointOn(x_m, y_m, z_m)
-                        if not cp or len(cp) < 3:
+                        if get_attr_or_call(comp, "IsSuppressed") or get_attr_or_call(comp, "IsHidden", True):
                             continue
-                        d = math.dist((cp[0], cp[1], cp[2]), (x_m, y_m, z_m))
-                        if d > 1e-5:
+                        bodies = get_attr_or_call(comp, "GetBodies2", 0)
+                        if not bodies:
                             continue
-                        surf = get_attr_or_call(f, "GetSurface")
-                        planar = bool(get_attr_or_call(surf, "IsPlane")) if surf is not None else False
-                        if best is None or d < best_d - 1e-9 or (abs(d - best_d) <= 1e-9 and planar and not best_planar):
-                            best, best_d, best_planar = f, d, planar
+                        arr = get_attr_or_call(get_attr_or_call(comp, "Transform2"), "ArrayData")
+                        lp = inverse_transform_point(arr, (x_m, y_m, z_m)) if arr else [x_m, y_m, z_m]
+                        search.append((str(comp.Name2), bodies, lp))
                     except Exception:
                         continue
+            else:
+                search.append((None, get_attr_or_call(doc, "GetBodies2", 0, False) or [], [x_m, y_m, z_m]))
+            for comp_name, bodies, lp in search:
+                for body in bodies:
+                    for f in (get_attr_or_call(body, "GetFaces") or []):
+                        try:
+                            cp = f.GetClosestPointOn(lp[0], lp[1], lp[2])
+                            if not cp or len(cp) < 3:
+                                continue
+                            d = math.dist((cp[0], cp[1], cp[2]), tuple(lp))
+                            if d > 1e-5:
+                                continue
+                            surf = get_attr_or_call(f, "GetSurface")
+                            planar = bool(get_attr_or_call(surf, "IsPlane")) if surf is not None else False
+                            if best is None or d < best_d - 1e-9 or (abs(d - best_d) <= 1e-9 and planar and not best_planar):
+                                best, best_d, best_planar, best_comp = f, d, planar, comp_name
+                        except Exception:
+                            continue
             selected = bool(best.Select2(False, 0)) if best is not None else False
             if not selected:
                 # Fall back to the old screen pick (works for surfaces not on solid bodies).
@@ -282,9 +308,12 @@ class SketchOperations:
                     SwErrors.swSketchError,
                 )
             
-            return self._sketch_created_result(
-                doc, f"face at ({x}, {y}, {z}) {unit_str}",
-                {"face_point": {"x": x, "y": y, "z": z}, "unit": unit_str})
+            extra = {"face_point": {"x": x, "y": y, "z": z}, "unit": unit_str}
+            label = f"face at ({x}, {y}, {z}) {unit_str}"
+            if best_comp:
+                extra["component"] = best_comp
+                label += f" on component {best_comp}"
+            return self._sketch_created_result(doc, label, extra)
             
         except Exception as e:
             logger.error(f"Create sketch on face error: {e}\n{traceback.format_exc()}")

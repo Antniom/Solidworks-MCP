@@ -109,6 +109,22 @@ def transform_point(arr: Any, p: Any) -> list:
     ]
 
 
+def inverse_transform_point(arr: Any, p: Any) -> list:
+    """
+    Inverse of transform_point: map a point back through a rigid SolidWorks MathTransform
+    (orthonormal R, uniform scale). Used to take an assembly-space point into a component's
+    own model space (Component2.Transform2), where its bodies' faces live (MCP-079).
+    """
+    a = [float(v) for v in arr]
+    s = a[12] if len(a) > 12 and a[12] else 1.0
+    q = [(float(p[0]) - a[9]) / s, (float(p[1]) - a[10]) / s, (float(p[2]) - a[11]) / s]
+    return [
+        q[0] * a[0] + q[1] * a[1] + q[2] * a[2],
+        q[0] * a[3] + q[1] * a[4] + q[2] * a[5],
+        q[0] * a[6] + q[1] * a[7] + q[2] * a[8],
+    ]
+
+
 def byref_int(initial: int = 0) -> Any:
     """
     Create a ByRef VT_I4 VARIANT for COM [out] integer parameters.
