@@ -7,7 +7,7 @@ Create, open, save, and manage SolidWorks documents.
 import os
 import logging
 import traceback
-from typing import Optional, Dict, Any
+from typing import Optional, Dict, Any, List
 
 import win32com.client
 import pythoncom
@@ -327,11 +327,96 @@ class DocumentOperations:
         as an unsuitable file (not auto-filed as a bug)."""
         return int(SwErrors.swInvalidFileType if "only wireframe" in (message or "") else SwErrors.swFileLoadError)
 
+    def _open_doc_paths(self) -> Dict[str, str]:
+        """normcase(path) -> path of every document SolidWorks has in memory (incl. components)."""
+        out: Dict[str, str] = {}
+        try:
+            raw = get_attr_or_call(self._sw_app, "GetDocuments")
+            for d in (raw or []):
+                try:
+                    p = str(self._get_doc_path(d) or "")
+                    if p:
+                        out[os.path.normcase(os.path.abspath(p))] = p
+                except Exception:
+                    continue
+        except Exception:
+            pass
+        return out
+
+    def _child_name_collisions(self, doc, loaded_before: Dict[str, str]) -> List[Dict[str, str]]:
+        """
+        Children of an assembly that SolidWorks took from a document already in memory instead of from
+        the file just opened/imported (MCP-066): two STEP assemblies that both contain e.g.
+        'Board.step.SLDPRT' share one part per name, so the second shows the first one's geometry.
+        """
+        hits: List[Dict[str, str]] = []
+        try:
+            if self.get_document_type(doc) != "Assembly":
+                return hits
+            seen = set()
+            for c in (get_attr_or_call(doc, "GetComponents", False) or ()):
+                try:
+                    p = str(get_attr_or_call(c, "GetPathName") or "")
+                except Exception:
+                    continue
+                key = os.path.normcase(os.path.abspath(p)) if p else ""
+                if key and key in loaded_before and key not in seen:
+                    seen.add(key)
+                    hits.append({"component": str(c.Name2), "file": p})
+        except Exception:
+            pass
+        return hits
+
+    @staticmethod
+    def _is_embedded_child_path(p: str) -> bool:
+        """True for a component extracted from its parent file into SolidWorks' temp folder
+        (internal/virtual components: '...\\IC~~\\...' or a '^Parent' suffix)."""
+        n = os.path.normcase(p or "")
+        return ("ic~~" in n) or ("^" in os.path.basename(n)) or (
+            os.path.normcase(os.environ.get("TEMP", "\0")) in n and "\\swx" in n)
+
+    def _reference_name_clashes(self, filepath: str, loaded_before: Dict[str, str]) -> List[Dict[str, str]]:
+        """References stored in an assembly file whose file name equals a document that was already in
+        memory from a different path before it was opened (MCP-066)."""
+        hits: List[Dict[str, str]] = []
+        if not loaded_before:
+            return hits
+        by_name: Dict[str, str] = {}
+        for key, p in loaded_before.items():
+            by_name.setdefault(os.path.basename(key), p)
+        try:
+            deps = self._sw_app.GetDocumentDependencies2(filepath, True, True, False) or ()
+        except Exception:
+            return hits
+        refs = [str(deps[i]) for i in range(1, len(deps), 2)]  # [name, path, name, path, ...]
+        seen = set()
+        for ref in refs:
+            key = os.path.normcase(os.path.abspath(ref))
+            other = by_name.get(os.path.basename(key))
+            if other and os.path.normcase(os.path.abspath(other)) != key and key not in seen:
+                seen.add(key)
+                hits.append({"component": os.path.basename(ref), "file": other, "referenced": ref})
+        return hits
+
+    @staticmethod
+    def _collision_warning(hits: List[Dict[str, str]]) -> str:
+        if not hits:
+            return ""
+        names = ", ".join(f"{h['component']} ({os.path.basename(h['file'])})" for h in hits[:5])
+        return (f" WARNING (child-name collision): {len(hits)} child part(s) of this assembly were already open "
+                f"from another document before this call, so SolidWorks reused them instead of reading this "
+                f"file's own geometry: {names}. The assembly may show another product's parts. Close all "
+                f"documents (or restart_solidworks) and open it again alone, then save it as one multi-body "
+                f".SLDPRT (save_document with a .SLDPRT path) or rename its children so the names are unique.")
+
     def _import_neutral_file(self, filepath: str):
         """
         Import a STEP/IGES/Parasolid/... file as a new unsaved document (ISldWorks.LoadFile4).
-        Returns (doc, None) or (None, error message).
+        Returns (doc, None) or (None, error message). self._last_import_collisions lists children
+        that came from documents already in memory (MCP-066).
         """
+        self._last_import_collisions = []
+        loaded_before = self._open_doc_paths()
         import_data = None
         try:
             import_data = self._sw_app.GetImportFileData(filepath)
@@ -359,6 +444,7 @@ class DocumentOperations:
             return None, (
                 f"SolidWorks could not import '{os.path.basename(filepath)}' (LoadFile4 error {code}"
                 f"{' = swGenericError' if code == 1 else ''}): the translator read no usable geometry.{hint}")
+        self._last_import_collisions = self._child_name_collisions(doc, loaded_before)
         return doc, None
 
     def native_copy_of_neutral_file(self, filepath: str) -> Dict:
@@ -398,8 +484,10 @@ class DocumentOperations:
                 f"Imported '{base}' but could not save the native copy '{native}' "
                 f"(errors={getattr(errors, 'value', '?')}). {detail}".strip(),
                 SwErrors.swFileSaveError)
-        return self._result(True, f"Imported '{base}' and saved native copy '{native}'", SwErrors.swSuccess,
-                            {"native_path": native, "created": True, "type": dtype})
+        hits = list(getattr(self, "_last_import_collisions", []) or [])
+        return self._result(True, f"Imported '{base}' and saved native copy '{native}'" + self._collision_warning(hits),
+                            SwErrors.swSuccess,
+                            {"native_path": native, "created": True, "type": dtype, "child_name_collisions": hits})
 
     def open_document(self, filepath: str) -> Dict:
         """
@@ -442,13 +530,18 @@ class DocumentOperations:
                 title = self._get_doc_title(doc)
                 dtype = self.get_document_type(doc)
                 native_ext = ".SLDASM" if dtype == "Assembly" else ".SLDPRT"
+                hits = list(getattr(self, "_last_import_collisions", []) or [])
                 return self._result(
                     True,
                     f"Imported {ext} file as a new unsaved {dtype} '{title}'. It has no file yet: call "
-                    f"save_document with a {native_ext} path to keep a native copy.",
+                    f"save_document with a {native_ext} path to keep a native copy." + self._collision_warning(hits),
                     SwErrors.swSuccess,
-                    {"name": title, "path": filepath, "imported": True, "type": dtype, "saved": False})
+                    {"name": title, "path": filepath, "imported": True, "type": dtype, "saved": False,
+                     "child_name_collisions": hits})
 
+            loaded_before = self._open_doc_paths() if ext == ".sldasm" else {}
+            want_key = os.path.normcase(os.path.abspath(filepath))
+            already_open = want_key in loaded_before
             if doc is None:
                 type_map = {
                     ".sldprt": SwDocumentTypes.swDocPART,
@@ -500,9 +593,18 @@ class DocumentOperations:
                     "Tools act on the active document, so nothing further was done.",
                     SwErrors.swFileLoadError, {"name": title, "path": filepath, "active_document": active_title})
 
-            return self._result(True, f"Opened and active: {title}",
+            # A child whose file NAME matches a document already in memory from another folder is replaced
+            # by that document silently (SolidWorks keeps one document per file name; MCP-066).
+            # Embedded children (STEP-imported assemblies saved with internal components) are extracted to
+            # one shared temp folder (...\swxNNNN\IC~~\Board.step.SLDPRT), so a same-named child of another
+            # open assembly is the very same document. Shared library parts (Toolbox) are legitimate.
+            hits = [] if already_open else (
+                self._reference_name_clashes(filepath, loaded_before)
+                + [h for h in self._child_name_collisions(doc, loaded_before)
+                   if self._is_embedded_child_path(h["file"])])
+            return self._result(True, f"Opened and active: {title}" + self._collision_warning(hits),
                               SwErrors.swSuccess,
-                              {"name": title, "path": filepath, "active": True})
+                              {"name": title, "path": filepath, "active": True, "child_name_collisions": hits})
             
         except Exception as e:
             logger.error(f"Open document error: {e}\n{traceback.format_exc()}")

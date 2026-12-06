@@ -327,6 +327,45 @@ class AssemblyOperations:
             pass
         return poses
 
+    @staticmethod
+    def _component_rotations(doc) -> Dict[str, Any]:
+        """name -> (rotation rows [3x3], number of mates on it) of every top-level component (MCP-052)."""
+        rots: Dict[str, Any] = {}
+        try:
+            for c in (doc.GetComponents(True) or ()):
+                try:
+                    a = [float(v) for v in get_attr_or_call(get_attr_or_call(c, "Transform2"), "ArrayData")]
+                    try:
+                        n_mates = len(get_attr_or_call(c, "GetMates") or ())
+                    except Exception:
+                        n_mates = 0
+                    rots[str(c.Name2)] = ([a[0:3], a[3:6], a[6:9]], n_mates)
+                except Exception:
+                    continue
+        except Exception:
+            pass
+        return rots
+
+    @staticmethod
+    def _flipped_axes(rot_before, rot_after) -> List[str]:
+        """Component axes (X/Y/Z) whose direction reversed (dot < -0.5) between two poses."""
+        out = []
+        for i, ax in enumerate("XYZ"):
+            d = sum(rot_before[i][k] * rot_after[i][k] for k in range(3))
+            if d < -0.5:
+                out.append(ax)
+        return out
+
+    @staticmethod
+    def _mate_alignment(mate_feat) -> Optional[int]:
+        """Alignment SolidWorks actually stored on the mate (IMate2.Alignment), or None."""
+        try:
+            m = get_attr_or_call(mate_feat, "GetSpecificFeature2")
+            v = get_attr_or_call(m, "Alignment")
+            return None if v is None else int(v)
+        except Exception:
+            return None
+
     def add_mate(
         self,
         mate_type: str,
@@ -517,34 +556,126 @@ class AssemblyOperations:
             # Capture pre-state for post-condition verification (F3)
             pre_state = capture_pre_mutation_state(doc)
             poses_before = self._component_poses(doc)
-
-            mate_err = byref_int(0)
-            # IAssemblyDoc.AddMate3(type, align, flip, distance, distUpper, distLower,
-            #   GearRatioNumerator, GearRatioDenominator, angle, angleUpper, angleLower,
-            #   ForPositioningOnly, ErrorStatus). The angle values used to be passed one slot early
-            # (into the gear ratio), so limit angle mates got 0/0 limits (MCP-047).
-            # Gear ratio values are lengths (pitch diameters) in metres; teeth/1000 keeps the ratio.
-            mate_feat = doc.AddMate3(
-                sw_mate_type,
-                int(align),
-                bool(flip),
-                dist_m,
-                dist_upper_m,
-                dist_lower_m,
-                gear_num / 1000.0,
-                gear_den / 1000.0,
-                angle_rad,
-                angle_upper_rad,
-                angle_lower_rad,
-                False,
-                mate_err,
-            )
-
-            # Rebuild assembly
+            rots_before = self._component_rotations(doc)
+            xforms_before = {}
+            for _c in (doc.GetComponents(True) or ()):
+                try:
+                    xforms_before[str(_c.Name2)] = get_attr_or_call(_c, "Transform2")
+                except Exception:
+                    pass
+            # Keep the two mate entities, so a flipped result can be undone and re-tried (MCP-052).
+            mate_entities = []
             try:
-                doc.EditRebuild3
+                sm = doc.SelectionManager
+                mate_entities = [sm.GetSelectedObject6(i, -1) for i in (1, 2)]
             except Exception:
-                pass
+                mate_entities = []
+
+            def _add(al: int):
+                e = byref_int(0)
+                # IAssemblyDoc.AddMate3(type, align, flip, distance, distUpper, distLower,
+                #   GearRatioNumerator, GearRatioDenominator, angle, angleUpper, angleLower,
+                #   ForPositioningOnly, ErrorStatus). The angle values used to be passed one slot early
+                # (into the gear ratio), so limit angle mates got 0/0 limits (MCP-047).
+                # Gear ratio values are lengths (pitch diameters) in metres; teeth/1000 keeps the ratio.
+                f = doc.AddMate3(
+                    sw_mate_type, int(al), bool(flip), dist_m, dist_upper_m, dist_lower_m,
+                    gear_num / 1000.0, gear_den / 1000.0, angle_rad, angle_upper_rad, angle_lower_rad,
+                    False, e,
+                )
+                try:
+                    get_attr_or_call(doc, "EditRebuild3")
+                except Exception:
+                    pass
+                return f, e
+
+            def _flips():
+                """Components that already had mates and whose axes reversed in this call."""
+                after = self._component_rotations(doc)
+                out = []
+                for cname, (r_after, _n) in after.items():
+                    rb = rots_before.get(cname)
+                    if not rb or rb[1] == 0:  # new or previously unmated: turning it over is just positioning
+                        continue
+                    axes = self._flipped_axes(rb[0], r_after)
+                    if axes:
+                        out.append({"name": cname, "reversed_axes": axes, "mates_before": rb[1]})
+                return out
+
+            applied_align = int(align)
+            mate_feat, mate_err = _add(applied_align)
+            retry_note = ""
+            flipped = []
+            if mate_feat is not None and getattr(mate_err, "value", 0) == 1 and sw_mate_type in (0, 1):
+                flipped = _flips()
+                if flipped and applied_align != 2 and len(mate_entities) == 2:
+                    # The new mate turned an already-mated component over and the earlier mates followed
+                    # it (MCP-052). Undo it and let SolidWorks keep the closest solution instead.
+                    first_flip = flipped
+                    flipped_names = {fc["name"] for fc in first_flip}
+
+                    def _remove_and_restore(feat):
+                        # Undo does not put the component back, so delete the mate and restore the pose.
+                        try:
+                            doc.ClearSelection2(True)
+                            if feat is not None and feat.Select2(False, 0):
+                                get_attr_or_call(doc, "EditDelete")
+                        except Exception:
+                            pass
+                        for c in (doc.GetComponents(True) or ()):
+                            try:
+                                if str(c.Name2) in flipped_names and str(c.Name2) in xforms_before:
+                                    c.Transform2 = xforms_before[str(c.Name2)]
+                            except Exception:
+                                pass
+                        try:
+                            get_attr_or_call(doc, "EditRebuild3")
+                        except Exception:
+                            pass
+
+                    _remove_and_restore(mate_feat)
+                    try:
+                        doc.ClearSelection2(True)
+                        ok_re = all(bool(ent.Select2(i > 0, 1)) for i, ent in enumerate(mate_entities))
+                    except Exception:
+                        ok_re = False
+                    f2, e2, good_align = None, None, None
+                    if ok_re:
+                        # The opposite alignment turns the component back; closest (2) is the fallback.
+                        for alt in (1 - applied_align, 2):
+                            f2, e2 = _add(alt)
+                            if f2 is not None and getattr(e2, "value", 0) == 1 and not _flips():
+                                good_align = alt
+                                break
+                            if f2 is not None:
+                                _remove_and_restore(f2)
+                                f2 = None
+                            try:
+                                doc.ClearSelection2(True)
+                                if not all(bool(ent.Select2(i > 0, 1)) for i, ent in enumerate(mate_entities)):
+                                    break
+                            except Exception:
+                                break
+                    if good_align is not None:
+                        mate_feat, mate_err, flipped = f2, e2, []
+                        applied_align = good_align
+                        retry_note = (f" Requested align={align} turned "
+                                      f"{', '.join(fc['name'] for fc in first_flip)} over (axis "
+                                      f"{'/'.join(first_flip[0]['reversed_axes'])} reversed) against its "
+                                      f"existing mates, so that mate was removed and re-created with "
+                                      f"align={applied_align}.")
+                    else:
+                        if f2 is not None:
+                            _remove_and_restore(f2)
+                        return self._result(
+                            False,
+                            f"The {mate_type} mate turns {', '.join(fc['name'] for fc in first_flip)} over "
+                            f"(axis {'/'.join(first_flip[0]['reversed_axes'])} reversed) against its existing "
+                            f"mates with align={align}, and neither the opposite alignment nor align=2 solves without it. The mate was "
+                            f"not added. Check the existing mates' alignment, or pick the opposite face/edge.",
+                            SwErrors.swInvalidCall,
+                            {"flipped_components": first_flip},
+                        )
 
             mate_error_messages = {
                 0: "Unknown mate error (swAddMateError_ErrorUknown)",
@@ -599,6 +730,13 @@ class AssemblyOperations:
                     msg += ". If it solved to the wrong side, delete the mate and re-create it with flip=true"
             else:
                 msg += " (no component moved)"
+            if flipped:
+                msg += (". WARNING: " + "; ".join(
+                    f"{fc['name']} was turned over (axis {'/'.join(fc['reversed_axes'])} reversed) although it already "
+                    f"had {fc['mates_before']} mate(s)" for fc in flipped)
+                        + ". Check that its earlier mates still hold the intended side")
+            msg += retry_note
+            stored_align = self._mate_alignment(mate_feat)
             return self._result(
                 True,
                 msg,
@@ -607,8 +745,11 @@ class AssemblyOperations:
                     "mate_name": mate_name,
                     "mate_type": mate_type,
                     "align": align,
+                    "align_applied": applied_align,
+                    "alignment_stored": stored_align,
                     "flip": flip,
                     "moved_components": moved,
+                    "flipped_components": flipped,
                 },
             )
         except Exception as e:
