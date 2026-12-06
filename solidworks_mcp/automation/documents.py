@@ -615,14 +615,16 @@ class DocumentOperations:
             "The assembly is still the active document; open the part to check its bodies.",
             SwErrors.swSuccess, {"filepath": filepath, "saved_as": "part_from_assembly"})
 
-    def save_document(self, filepath: str = None) -> Dict:
+    def save_document(self, filepath: str = None, save_referenced: bool = False) -> Dict:
         """
         Save the active document
         FIXED v4.1: Use doc.SaveAs() as primary method (avoids COM type mismatch
         with Extension.SaveAs where None parameter fails in SW 2025).
-        
+
         Args:
             filepath: Path to save (None = save in place)
+            save_referenced: in-place save of an assembly also saves the modified part files it
+                             references (e.g. a cut propagated with cut_extrude propagate_to_parts, MCP-078)
         
         Returns:
             Result dictionary
@@ -765,7 +767,8 @@ class DocumentOperations:
                 try:
                     errors = byref_int(0)
                     warnings = byref_int(0)
-                    _ = doc.Save3(1, errors, warnings)
+                    # 1 = swSaveAsOptions_Silent, 4 = swSaveAsOptions_SaveReferenced
+                    _ = doc.Save3(1 | (4 if save_referenced else 0), errors, warnings)
                     if getattr(errors, "value", 0) == 0:
                         saved = True
                     else:

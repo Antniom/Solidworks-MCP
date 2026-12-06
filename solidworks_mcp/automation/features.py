@@ -338,7 +338,9 @@ class FeatureOperations:
     
     def cut_extrude(self, depth: float = 10, through_all: bool = False,
                     both_directions: bool = False, unit: str = None,
-                    reverse_dir: Optional[bool] = None) -> Dict:
+                    reverse_dir: Optional[bool] = None,
+                    affected_components: Optional[List[str]] = None,
+                    propagate_to_parts: bool = False) -> Dict:
         """
         Cut extrude (remove material)
         FIXED v4.0: Proper sketch handling and parameter counts
@@ -352,7 +354,11 @@ class FeatureOperations:
             reverse_dir: True/False forces the side of a one-sided cut (False = against the sketch
                          normal, i.e. into the face for a face sketch; True = along the normal, verified
                          live); None tries the default side first and the opposite side if that fails
-        
+            affected_components: assemblies only. Names or paths of the components the cut may
+                         touch (feature scope, auto-select off). Omitted: the cut affects every
+                         component it passes through, including ones suppressed or hidden now (MCP-078).
+            propagate_to_parts: assemblies only. Also write the cut into the component part files.
+
         Returns:
             Result dictionary
         """
@@ -360,7 +366,51 @@ class FeatureOperations:
             doc, err = self.get_active_doc()
             if err:
                 return err
-            
+
+            # Assembly feature scope (MCP-078): resolve the named components before touching the sketch.
+            is_assembly = False
+            try:
+                is_assembly = int(get_attr_or_call(doc, "GetType")) == 2  # swDocASSEMBLY
+            except Exception:
+                is_assembly = False
+            scope_comps = []
+            if affected_components:
+                if isinstance(affected_components, str):
+                    affected_components = [affected_components]
+                if not is_assembly:
+                    return self._result(
+                        False,
+                        "affected_components only applies to an assembly cut; the active document is not an "
+                        "assembly. In a part every body the cut passes through is cut.",
+                        SwErrors.swInvalidParameter)
+                all_comps = list(doc.GetComponents(False) or ())
+                missing = []
+                for name in affected_components:
+                    target = str(name).strip().lower()
+                    hit = None
+                    for c in all_comps:
+                        n2 = str(getattr(c, "Name2", ""))
+                        if n2.lower() == target:
+                            hit = c
+                            break
+                        if hit is None and n2.split("/")[-1].lower() == target:
+                            hit = c
+                    if hit is None:
+                        missing.append(str(name))
+                    elif hit not in scope_comps:
+                        scope_comps.append(hit)
+                if missing:
+                    return self._result(
+                        False,
+                        f"affected_components not found in the assembly: {missing}. Use the names from "
+                        f"list_components (instance name, e.g. 'Box-1', or the full path for a nested part).",
+                        SwErrors.swInvalidParameter, {"missing_components": missing})
+            elif propagate_to_parts and not is_assembly:
+                return self._result(False, "propagate_to_parts only applies to an assembly cut.",
+                                    SwErrors.swInvalidParameter)
+            scoped = bool(scope_comps)
+            scope_names = [str(c.Name2) for c in scope_comps]
+
             if not through_all and depth <= 0:
                 return self._result(
                     False,
@@ -454,9 +504,9 @@ class FeatureOperations:
                         False,          # NormalCut
                         True,           # UseFeatScope
                         True,           # UseAutoSelect
-                        False,          # AssemblyFeatureScope
-                        True,           # AutoSelectComponents
-                        False,          # PropagateFeatureToParts
+                        scoped,         # AssemblyFeatureScope: True = only the selected components
+                        not scoped,     # AutoSelectComponents
+                        bool(propagate_to_parts) and not scoped,  # PropagateFeatureToParts (scoped: set after the scope, see below)
                         0,              # T0 - start condition
                         0.0,            # StartOffset
                         False,          # FlipStartOffset
@@ -479,7 +529,7 @@ class FeatureOperations:
                             0.0, 0.0,
                             False, False, False, False,
                             False, True, True,
-                            False, True, False,
+                            scoped, not scoped, bool(propagate_to_parts) and not scoped,
                             0, 0.0, False
                         )
                         if feat:
@@ -499,9 +549,39 @@ class FeatureOperations:
                     f"Ensure sketch is drawn on an existing face with a closed profile.{side_hint}",
                     SwErrors.swFeatureError,
                     {"sketch_name": sketch_name})
-            
+
+            # Assembly feature scope (MCP-078). A scoped cut is created with an empty scope (it removes
+            # nothing yet); the components are then added with the feature selected. Pre-compiling the
+            # list with AddToFeatureScope before the cut left the scope empty (tested live, SW 2025).
+            scope_info = None
+            if scoped:
+                scope_info = self._enforce_assembly_cut_scope(doc, feat, scope_names)
+                if scope_info.get("scope_error"):
+                    return self._result(False, f"Cut made, but its scope could not be set to {scope_names}: "
+                                        f"{scope_info['scope_error']}. Undo or delete feature "
+                                        f"'{getattr(feat, 'Name', '')}' before going on.",
+                                        SwErrors.swFeatureError, scope_info)
+                # A cut created with PropagateFeatureToParts on and an empty scope never cut anything,
+                # even after the scope was set (tested live); switch propagation on now instead.
+                if propagate_to_parts:
+                    try:
+                        fd = get_attr_or_call(feat, "GetDefinition")
+                        fd.AccessSelections(doc, null_dispatch())
+                        fd.PropagateFeatureToParts = True
+                        if not feat.ModifyDefinition(fd, doc, null_dispatch()):
+                            raise RuntimeError("ModifyDefinition returned False")
+                        doc.ForceRebuild3(False)
+                    except Exception as pr_ex:
+                        scope_info["propagate_error"] = (f"cut made and scoped, but not written into the part "
+                                                         f"files ({pr_ex})")
+
             # Post-condition verification (F3)
             ok, post_msg, post_diag = verify_mutation_post_condition(doc, feat, pre_state, "feature")
+            if not ok and scoped:
+                post_msg += (f". The scoped cut ({', '.join(scope_names)}) removed nothing: check that the sketch "
+                             f"profile crosses those components"
+                             + ("" if (through_all or both_directions or reverse_dir is not None) else
+                                ", and pass reverse_dir (a scoped one-sided cut cannot try both sides)"))
             if not ok:
                 return self._result(False, f"Cut extrude failed post-condition verification: {post_msg}",
                                   SwErrors.swFeatureError, post_diag)
@@ -562,6 +642,16 @@ class FeatureOperations:
                     "feature_name": getattr(feat, "Name", "Cut-Extrude")}
             if direction_data:
                 data.update(direction_data)
+            if is_assembly:
+                if scope_info is None:
+                    scope_info = {"feature_scope": "all components the cut passes through (including suppressed "
+                                                   "or hidden ones); pass affected_components to limit it"}
+                if propagate_to_parts and not scope_info.get("propagate_error"):
+                    scope_info["propagated_to_parts"] = True
+                    scope_info["save_note"] = "call save_document with save_referenced=true to write the cut into the part files"
+                data.update(scope_info)
+                if scoped:
+                    where += f"; scope: {', '.join(scope_names)} only"
             return self._result(True, f"Cut extrude: {cut_type}" + (", reversed direction" if reversed_used and not both_directions else "")
                               + where + f" [{method_used}]",
                               SwErrors.swSuccess, data)
@@ -570,6 +660,63 @@ class FeatureOperations:
             logger.error(f"Cut extrude error: {e}\n{traceback.format_exc()}")
             return self._result(False, f"Error: {e}", SwErrors.swFeatureError)
     
+    @staticmethod
+    def _read_feature_scope(doc, feat) -> Optional[List[str]]:
+        """Component names in an assembly feature's scope, or None if it cannot be read."""
+        for call in (lambda: doc.GetFeatureScope(feat), lambda: doc.IGetFeatureScope(feat)):
+            try:
+                arr = call()
+                if arr is None:
+                    return []
+                if hasattr(arr, "ArrayData"):
+                    arr = arr.ArrayData
+                return [str(getattr(c, "Name2", c)) for c in arr if c is not None]
+            except Exception as ex:
+                logger.debug(f"GetFeatureScope failed: {ex}")
+        return None
+
+    def _enforce_assembly_cut_scope(self, doc, feat, wanted: List[str]) -> Dict[str, Any]:
+        """Make an assembly cut affect only `wanted` components and report the result (MCP-078)."""
+        info: Dict[str, Any] = {"feature_scope": list(wanted)}
+        got = self._read_feature_scope(doc, feat)
+        info["scope_read_at_create"] = got
+        want_l = {w.lower() for w in wanted}
+        if got is not None and {g.lower() for g in got} == want_l:
+            info["scope_verified"] = True
+            return info
+        # Fix it up: select the feature, then add / remove components and update.
+        try:
+            doc.ClearSelection2(True)
+            feat.Select2(False, 0)
+            if got is not None:
+                for g in got:
+                    if g.lower() not in want_l:
+                        doc.RemoveFromFeatureScope(g)
+            for w in wanted:
+                if got is None or w.lower() not in {g.lower() for g in got}:
+                    doc.AddToFeatureScope(w)
+            get_attr_or_call(doc, "UpdateFeatureScope")  # no-arg COM method: late binding exposes it as a property
+            doc.ClearSelection2(True)
+            # EditRebuild3 does not re-evaluate a changed scope when the component already carries an
+            # assembly cut (the second scoped cut on a part removed nothing, tested live); ForceRebuild3 does.
+            try:
+                doc.ForceRebuild3(False)
+            except Exception:
+                get_attr_or_call(doc, "EditRebuild3")
+        except Exception as ex:
+            info["scope_error"] = f"scope update failed ({ex}); scope read back as {got}"
+            return info
+        got2 = self._read_feature_scope(doc, feat)
+        if got2 is None:
+            info["scope_verified"] = False
+            info["scope_note"] = "scope set, but SolidWorks did not report it back; check with check_interference"
+        elif {g.lower() for g in got2} == want_l:
+            info["scope_verified"] = True
+            info["scope_fixed_after_create"] = True
+        else:
+            info["scope_error"] = f"scope reads {got2}"
+        return info
+
     # ========================================================================
     # Fillet
     # ========================================================================

@@ -127,7 +127,8 @@ def _build_tools() -> List[Tool]:
             inputSchema={
                 "type": "object",
                 "properties": {
-                    "filepath": {"type": "string", "description": "Path to save (optional). Native extension = Save As; neutral extension = export copy."}
+                    "filepath": {"type": "string", "description": "Path to save (optional). Native extension = Save As; neutral extension = export copy."},
+                    "save_referenced": {"type": "boolean", "default": False, "description": "In-place assembly save: also save the modified part files it references (needed after cut_extrude with propagate_to_parts)"}
                 },
                 "required": []
             }
@@ -430,7 +431,10 @@ def _build_tools() -> List[Tool]:
             name="cut_extrude",
             description=(
                 "Cut extrude the active/last sketch to remove material. Fails if no material is removed. "
-                "Without reverse_dir both directions are tried and the one that removes material is kept."
+                "Without reverse_dir both directions are tried and the one that removes material is kept. "
+                "In an assembly the cut affects every component it passes through, including ones that are "
+                "suppressed or hidden now; pass affected_components to limit it (e.g. a hole in one bought "
+                "part, not in the gland that sits in it)."
             ),
             inputSchema={
                 "type": "object",
@@ -439,7 +443,11 @@ def _build_tools() -> List[Tool]:
                     "through_all": {"type": "boolean", "default": False, "description": "Cut through all"},
                     "both_directions": {"type": "boolean", "default": False, "description": "Mid-plane cut (depth is the total, depth/2 each side); with through_all, through all on both sides"},
                     "reverse_dir": {"type": "boolean", "description": "Force the cut direction: false = against the sketch normal (into the face for a face sketch), true = along the normal. Omit to try both and keep the one that removes material"},
-                    "unit": {"type": "string", "description": "Unit"}
+                    "unit": {"type": "string", "description": "Unit"},
+                    "affected_components": {"type": "array", "items": {"type": "string"},
+                                            "description": "Assembly only: components the cut may touch (names or paths from list_components). Others are never cut, even if suppressed or hidden now. For a one-sided blind cut also pass reverse_dir"},
+                    "propagate_to_parts": {"type": "boolean", "default": False,
+                                           "description": "Assembly only: also write the cut into those components' part files (then save_document with save_referenced=true)"}
                 },
                 "required": []
             }
