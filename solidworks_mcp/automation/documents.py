@@ -367,6 +367,42 @@ class DocumentOperations:
             pass
         return hits
 
+    def _embedded_owner_clashes(self, doc) -> List[Dict[str, str]]:
+        """Embedded children that two different owning files share inside one assembly (MCP-066): e.g.
+        two bought STEP assemblies that each contain 'Board.step', both used in one electronics assembly,
+        resolve to one extracted temp part, so one board shows the other's geometry."""
+        hits: List[Dict[str, str]] = []
+        try:
+            if self.get_document_type(doc) != "Assembly":
+                return hits
+            owners: Dict[str, Dict[str, str]] = {}
+            for c in (get_attr_or_call(doc, "GetComponents", False) or ()):
+                try:
+                    p = str(get_attr_or_call(c, "GetPathName") or "")
+                    if not self._is_embedded_child_path(p):
+                        continue
+                    owner, cur = "", c
+                    for _ in range(20):
+                        cur = get_attr_or_call(cur, "GetParent")
+                        if cur is None:
+                            break
+                        op = str(get_attr_or_call(cur, "GetPathName") or "")
+                        if op and not self._is_embedded_child_path(op):
+                            owner = op
+                            break
+                    key = os.path.normcase(p)
+                    prev = owners.setdefault(key, {})
+                    prev.setdefault(os.path.normcase(owner), str(c.Name2))
+                except Exception:
+                    continue
+            for key, by_owner in owners.items():
+                if len(by_owner) > 1:
+                    names = list(by_owner.values())
+                    hits.append({"component": " and ".join(names[:3]), "file": key})
+        except Exception:
+            pass
+        return hits
+
     @staticmethod
     def _is_embedded_child_path(p: str) -> bool:
         """True for a component extracted from its parent file into SolidWorks' temp folder
@@ -403,9 +439,9 @@ class DocumentOperations:
         if not hits:
             return ""
         names = ", ".join(f"{h['component']} ({os.path.basename(h['file'])})" for h in hits[:5])
-        return (f" WARNING (child-name collision): {len(hits)} child part(s) of this assembly were already open "
-                f"from another document before this call, so SolidWorks reused them instead of reading this "
-                f"file's own geometry: {names}. The assembly may show another product's parts. Close all "
+        return (f" WARNING (child-name collision): {len(hits)} embedded child part(s) share one document with "
+                f"a same-named child of another bought assembly (already open, or used in this same assembly), "
+                f"so SolidWorks shows one geometry for both: {names}. The assembly may show another product's parts. Close all "
                 f"documents (or restart_solidworks) and open it again alone, then save it as one multi-body "
                 f".SLDPRT (save_document with a .SLDPRT path) or rename its children so the names are unique.")
 
@@ -601,7 +637,7 @@ class DocumentOperations:
             hits = [] if already_open else (
                 self._reference_name_clashes(filepath, loaded_before)
                 + [h for h in self._child_name_collisions(doc, loaded_before)
-                   if self._is_embedded_child_path(h["file"])])
+                   if self._is_embedded_child_path(h["file"])]) + self._embedded_owner_clashes(doc)
             return self._result(True, f"Opened and active: {title}" + self._collision_warning(hits),
                               SwErrors.swSuccess,
                               {"name": title, "path": filepath, "active": True, "child_name_collisions": hits})

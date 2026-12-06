@@ -608,7 +608,10 @@ class AssemblyOperations:
             flipped = []
             if mate_feat is not None and getattr(mate_err, "value", 0) == 1 and sw_mate_type in (0, 1):
                 flipped = _flips()
-                if flipped and applied_align != 2 and len(mate_entities) == 2:
+                # Only a concentric mate is corrected: its alignment is an axis sense that users rarely mean
+                # to turn a part over for (MCP-052). A coincident that turns a part over may be deliberate
+                # (a bolt inserted upside down), so it is only reported.
+                if flipped and sw_mate_type == 1 and applied_align != 2 and len(mate_entities) == 2:
                     # The new mate turned an already-mated component over and the earlier mates followed
                     # it (MCP-052). Undo it and let SolidWorks keep the closest solution instead.
                     first_flip = flipped
