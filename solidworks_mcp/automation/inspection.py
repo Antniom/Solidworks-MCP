@@ -92,7 +92,7 @@ class InspectionOperations:
                 logger.debug(f"ResolveAllLightWeightComponents failed: {ex}")
         return count
 
-    def inspect_model(self) -> Dict[str, Any]:
+    def inspect_model(self, mass_properties: bool = True) -> Dict[str, Any]:
         """
         Inspect the active model: bodies, bounding box, volume, mass properties, and rebuild state.
         """
@@ -110,7 +110,7 @@ class InspectionOperations:
                 )
 
             resolved_lw = self._resolve_lightweight(doc) if dtype == "Assembly" else 0
-            report = ModelVerifier.verify(doc)
+            report = ModelVerifier.verify(doc, mass_properties=mass_properties is not False)
             res_dict = report.to_dict()
             res_dict["volume"] = res_dict.get("volume_mm3", 0.0)
             if resolved_lw:

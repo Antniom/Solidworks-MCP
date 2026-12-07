@@ -930,8 +930,14 @@ def _build_tools() -> List[Tool]:
         # Inspection, Verification & Viewport Tools (Phase 2)
         Tool(
             name="inspect_model",
-            description="Inspect active model geometry: body count, bounding box (dx, dy, dz), volume, surface area, center of mass, and rebuild status.",
-            inputSchema={"type": "object", "properties": {}, "required": []}
+            description=(
+                "Inspect active model geometry: body count, bounding box (dx, dy, dz), volume, surface area, center of mass, and rebuild status. "
+                "Assemblies with more than 1500 bodies report volume as the fast sum of component bodies, without centre of mass. "
+                "Set mass_properties=false to skip volume, area and centre of mass entirely (fastest on very large assemblies)."
+            ),
+            inputSchema={"type": "object", "properties": {
+                "mass_properties": {"type": "boolean", "default": True, "description": "Compute volume, area and centre of mass (default true)."}
+            }, "required": []}
         ),
         Tool(
             name="verify_model",

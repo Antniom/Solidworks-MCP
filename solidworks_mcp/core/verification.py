@@ -14,6 +14,14 @@ from typing import Any, Dict, List, Optional, Tuple
 logger = logging.getLogger(__name__)
 
 
+# Assemblies with more solid bodies than this skip the highest-accuracy document mass properties (MCP-081).
+LARGE_ASSEMBLY_BODIES = 1500
+
+
+class _SkipMassProperties(Exception):
+    pass
+
+
 @dataclass
 class DimensionCheck:
     """Comparison of actual vs expected bounding box dimensions."""
@@ -77,6 +85,7 @@ class ModelVerifier:
         expected_dimensions: Optional[Dict[str, float]] = None,
         expected_bodies: Optional[int] = None,
         tolerance_mm: float = 0.2,
+        mass_properties: bool = True,
     ) -> VerificationReport:
         """
         Run full verification suite on active model.
@@ -139,6 +148,7 @@ class ModelVerifier:
             is_assembly = False
         min_pt = [float("inf"), float("inf"), float("inf")]
         max_pt = [float("-inf"), float("-inf"), float("-inf")]
+        comp_bodies = []
         if is_assembly:
             body_count = 0
             try:
@@ -151,6 +161,8 @@ class ModelVerifier:
                     try:
                         cb = comp.GetBodies2(0)
                         body_count += len(cb) if cb else 0
+                        if cb:
+                            comp_bodies.extend(cb)
                     except Exception:
                         pass
             except Exception as e:
@@ -204,7 +216,20 @@ class ModelVerifier:
         surface_area_mm2 = 0.0
         com_mm = [0.0, 0.0, 0.0]
 
+        # Highest-accuracy mass properties over a very large assembly can take minutes and push the
+        # call past the worker timeout (MCP-081). Above this body count, or when the caller turns mass
+        # properties off, skip the document-level query; large assemblies use the fast per-body sum below.
+        large_assembly = is_assembly and body_count > LARGE_ASSEMBLY_BODIES
+        if not mass_properties:
+            warnings.append("Mass properties skipped (mass_properties=false).")
+        elif large_assembly:
+            warnings.append(
+                f"Large assembly ({body_count} bodies): volume is the sum of component body volumes at "
+                f"default accuracy; centre of mass not computed (MCP-081)."
+            )
         try:
+            if not mass_properties or large_assembly:
+                raise _SkipMassProperties()
             # Method 1: doc.GetMassProperties (returns 12 doubles: COM x,y,z, Volume, SurfaceArea, Mass, ...)
             get_mp = getattr(doc, "GetMassProperties", None)
             from .com_compat import accurate_mass_properties
@@ -258,8 +283,32 @@ class ModelVerifier:
                             com_raw = com_raw()
                         if com_raw and len(com_raw) >= 3:
                             com_mm = [round(float(c) * 1000.0, 3) for c in com_raw[:3]]
+        except _SkipMassProperties:
+            pass
         except Exception as e:
             logger.debug(f"MassProperty query error: {e}")
+
+        # A freshly opened assembly can return all-zero document mass properties although its
+        # component bodies are loaded (MCP-080). Sum the component body volumes instead.
+        if mass_properties and is_assembly and volume_mm3 <= 0.0 and comp_bodies:
+            total_m3 = 0.0
+            total_area_m2 = 0.0
+            for b in comp_bodies:
+                try:
+                    mp_b = b.GetMassProperties(1.0)
+                    if mp_b and len(mp_b) >= 5:
+                        total_m3 += float(mp_b[3])
+                        total_area_m2 += float(mp_b[4])
+                except Exception:
+                    pass
+            if total_m3 > 0.0:
+                volume_mm3 = total_m3 * 1e9
+                surface_area_mm2 = total_area_m2 * 1e6
+                if not large_assembly:
+                    warnings.append(
+                        "Assembly mass properties were zero; volume and area are the sum of the "
+                        "component bodies (MCP-080). Centre of mass not available."
+                    )
 
         # 6. Compare with expected dimensions
         dim_check = None
