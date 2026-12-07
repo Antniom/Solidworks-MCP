@@ -6,7 +6,7 @@ Model Context Protocol server for SolidWorks automation.
 Author: António Coelho
 """
 
-__version__ = "5.0.69"
+__version__ = "5.0.70"
 __author__ = "António Coelho"
 
 from .automation import SolidWorksAutomation
