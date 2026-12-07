@@ -342,6 +342,47 @@ class DiagnosticOperations:
             return self._result(ok, msg, err_code, data)
         return res
 
+    @staticmethod
+    def _scan_feature_errors(model: Any) -> List[Dict[str, Any]]:
+        """Feature and mate error/warning codes of one document (no recursion)."""
+        out: List[Dict[str, Any]] = []
+
+        def _check(f, kind):
+            w = byref_bool(False)
+            try:
+                code = f.GetErrorCode2(w)
+            except Exception:
+                return
+            if code:
+                fname = getattr(f, "Name", "?")
+                out.append({
+                    "feature_name": fname,
+                    "feature_type": kind or get_attr_or_call(f, "GetTypeName2"),
+                    "error_code": code,
+                    "is_warning": bool(w.value),
+                    "description": f"Feature '{fname}' has {'warning' if w.value else 'error'} code {code}",
+                })
+
+        try:
+            feat = model.FirstFeature
+        except Exception:
+            feat = None
+        while feat:
+            _check(feat, None)
+            try:
+                if get_attr_or_call(feat, "GetTypeName2") == "MateGroup":
+                    mate = get_attr_or_call(feat, "GetFirstSubFeature")
+                    while mate:
+                        _check(mate, "AssemblyMate")
+                        mate = get_attr_or_call(mate, "GetNextSubFeature")
+            except Exception:
+                pass
+            try:
+                feat = feat.GetNextFeature
+            except Exception:
+                feat = None
+        return out
+
     def inspect_rebuild_errors(self) -> Dict[str, Any]:
         """
         Inspect active document for feature rebuild errors, broken sketch relations,
@@ -446,6 +487,50 @@ class DiagnosticOperations:
                 logger.error(f"Error traversing feature errors: {ex}\n{traceback.format_exc()}")
                 return False, f"Failed to traverse feature errors: {ex}", None
 
+            # 2. Assemblies: SolidWorks puts a warning on a component when its own document has
+            #    feature/mate errors or warnings, or when its file cannot be found. The top-level
+            #    walk above does not see those (MCP-082), so check each resolved component document
+            #    once and every unsuppressed component's file.
+            components_checked = 0
+            if dtype == "Assembly":
+                import os
+                seen_docs = set()
+                try:
+                    comps = doc.GetComponents(False) or []
+                except Exception:
+                    comps = []
+                for comp in comps:
+                    try:
+                        cname = getattr(comp, "Name2", "?")
+                        supp = get_attr_or_call(comp, "GetSuppression")
+                        cpath = str(get_attr_or_call(comp, "GetPathName") or "")
+                        # SolidWorks suppresses a component whose file it cannot find and marks it
+                        # with a warning, so check the file before skipping suppressed components.
+                        if cpath and not os.path.exists(cpath) and "\\IC~~\\" not in cpath and "/IC~~/" not in cpath:
+                            errors_list.append({
+                                "feature_name": cname,
+                                "feature_type": "ComponentFile",
+                                "component": cname,
+                                "description": f"Component '{cname}' references a file that does not exist: {cpath}",
+                            })
+                            continue
+                        if supp == 0:  # suppressed
+                            continue
+                        mdoc = get_attr_or_call(comp, "GetModelDoc2")
+                        if mdoc is None:
+                            continue  # lightweight: its document is not loaded
+                        key = str(get_attr_or_call(mdoc, "GetPathName") or cpath).lower()
+                        if key in seen_docs:
+                            continue
+                        seen_docs.add(key)
+                        components_checked += 1
+                        for entry in self._scan_feature_errors(mdoc):
+                            entry["component"] = cname
+                            entry["description"] = f"In component '{cname}': {entry['description']}"
+                            (warnings_list if entry.get("is_warning") else errors_list).append(entry)
+                    except Exception as e:
+                        logger.debug(f"Component scan failed: {e}")
+
             # Rebuild clean status
             rebuild_clean = (len(errors_list) == 0 and len(warnings_list) == 0)
             return True, f"Rebuild status: {'CLEAN' if rebuild_clean else 'ERRORS_DETECTED'}", {
@@ -454,6 +539,7 @@ class DiagnosticOperations:
                 "warning_count": len(warnings_list),
                 "errors": errors_list,
                 "warnings": warnings_list,
+                "component_documents_checked": components_checked,
             }
 
         try:
