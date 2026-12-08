@@ -295,8 +295,8 @@ class DiagnosticOperations:
                                     msg = (
                                         "SOLIDWORKS Toolbox is not registered in this installation "
                                         "(no 'swBrowser.Browser' COM class; Toolbox is typically absent from "
-                                        "Student/Education installs). Use the solidworks-din-parts skill to model "
-                                        "standard hardware instead."
+                                        "Student/Education installs). Ask the user whether to download the standard "
+                                        "parts (TraceParts or the maker) or model them from the standard's dimension table."
                                     )
                             return False, msg, {"dll_path": dll_path, "return_code": ret_code, "verified_loaded": False}
 

@@ -3,9 +3,9 @@ name: solidworks-toolbox
 description: >-
   SolidWorks Toolbox through the `solidworks` MCP server: loading the Toolbox add-in, choosing library
   hardware (ISO, DIN, ANSI bolts, nuts, washers, bearings), picking the size configuration, inserting it into
-  assemblies and mating it to holes. Use only when the user asks for parts from their SolidWorks Toolbox,
-  e.g. "insert a Toolbox bolt", "add standard washers from the Toolbox library", or "inserir parafuso da
-  Toolbox". Otherwise standard parts are listed for download (solidworks-purchased-parts).
+  assemblies and mating it to holes. The first choice for standard hardware whenever the Toolbox is
+  installed (solidworks-purchased-parts checks), and whenever the user asks for Toolbox parts, e.g. "insert
+  a Toolbox bolt", "add standard washers from the Toolbox library", or "inserir parafuso da Toolbox".
 ---
 
 # SolidWorks Toolbox hardware
@@ -15,15 +15,14 @@ description: >-
 Toolbox parts are library files with one configuration per size: choose the size, insert the part, then
 mate it like any other component.
 
-Use this only when the user asked for Toolbox parts. By default, standard parts are listed for download
-instead (`solidworks-purchased-parts`). No Toolbox licence and the user wants the part modeled? Use
-`solidworks-din-parts`. For mates and checks in
-general, see `solidworks-assemblies`.
+This is the first source for standard hardware when the Toolbox is installed. If it isn't, or the part isn't in
+the library, `solidworks-purchased-parts` asks the user whether to download it or model it from the standard.
+For mates and checks in general, see `solidworks-assemblies`.
 
 ## Workflow
 
 1. `load_addin {"name": "toolbox"}` (code 2 = already loaded). If it reports that Toolbox is not registered,
-   switch to `solidworks-purchased-parts`. The Toolbox data folder is `C:\SOLIDWORKS Data` by default; another
+   go back to `solidworks-purchased-parts` (ask: download or model). The Toolbox data folder is `C:\SOLIDWORKS Data` by default; another
    location is set with the `SW_MCP_TOOLBOX_DIR` environment variable. Both are readable by the server.
 2. **Make the part at the size you need with `toolbox_part`.** Toolbox library files hold only
    `Default`/`PreviewCfg`: the sizes are in the Toolbox database, and `manage_configuration` cannot pick them.

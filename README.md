@@ -56,9 +56,8 @@ mechanical-engineering workflows, plus an interactive studio for adjusting dimen
 | `solidworks-drawings` | Views, sections, model dimensions, BOM tables, PDF/DXF/DWG export |
 | `solidworks-simulation` | Static FEA: materials, fixtures, loads, mesh, results |
 | `solidworks-dfm` | Design-for-manufacturing rules for CNC, sheet metal, molding and 3D printing |
-| `solidworks-purchased-parts` | Default for fasteners, bearings and other catalogue parts: models only their holes and seats, and lists the parts to download from TraceParts or the maker |
-| `solidworks-din-parts` | DIN/ISO fasteners modeled from dimension tables, when you ask for the part itself |
-| `solidworks-toolbox` | SolidWorks Toolbox hardware |
+| `solidworks-purchased-parts` | Default for fasteners, bearings and other catalogue parts: models their holes and seats, takes standard hardware from the Toolbox if installed, otherwise asks whether to download the parts or model them from the standard |
+| `solidworks-toolbox` | SolidWorks Toolbox hardware (first choice when installed) |
 | `solidworks-diagnostics` | Dialogs, rebuild errors, checkpoints, transactions and recovery |
 | `solidworks-welcome-demo` | First-run check and a small demo part after installing |
 

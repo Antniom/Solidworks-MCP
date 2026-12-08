@@ -16,9 +16,9 @@ description: >-
 The tool schemas list every argument. This file covers how insertion, mates and checks behave, and how to
 verify them.
 
-Fasteners, bearings and other bought parts come from the maker's CAD. List them for download
-(`solidworks-purchased-parts`), then insert the STEP files the user downloads. Model them only if the user
-asks (`solidworks-din-parts`); use Toolbox only if they ask for it (`solidworks-toolbox`).
+Fasteners, bearings and other bought parts: follow `solidworks-purchased-parts`. Standard hardware comes
+from the Toolbox when it is installed (`solidworks-toolbox`); otherwise ask the user whether to download the
+CAD or have it modeled from the standard.
 
 Related skills: parts → `solidworks-modeling`;
 whole multi-part products → `solidworks-project`; dialogs and stuck sessions → `solidworks-diagnostics`.

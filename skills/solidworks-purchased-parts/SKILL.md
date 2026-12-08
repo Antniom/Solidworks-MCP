@@ -2,29 +2,47 @@
 name: solidworks-purchased-parts
 description: >-
   Default handling of standard and bought parts in SolidWorks work: bolts, screws, nuts, washers, pins,
-  inserts, bearings, bushings, motors, sensors, springs and other catalogue items are listed for download
-  from TraceParts or the maker's site instead of being modeled, and only the holes, seats and envelopes they
-  need are modeled. Use whenever a design, part or assembly needs such items, e.g. "add M8 bolts to the
-  flange", "it needs a 6204 bearing", "what fasteners does this need", "put screws in these holes", "lista de
-  parafusos", "rolamento", unless the user explicitly asks for the part itself to be modeled.
+  inserts, bearings, bushings, motors, sensors, springs and other catalogue items. Checks whether the
+  SolidWorks Toolbox is installed and takes standard hardware from it; otherwise asks the user whether to
+  download the parts (TraceParts or the maker) or have them modeled from the standard. Only the holes, seats
+  and envelopes the parts need are modeled by default. Use whenever a design, part or assembly needs such
+  items, e.g. "add M8 bolts to the flange", "it needs a 6204 bearing", "what fasteners does this need", "put
+  screws in these holes", "model a DIN 933 M8x40 bolt", "lista de parafusos", "rolamento".
 ---
 
-# Standard and purchased parts: source them, don't model them
+# Standard and purchased parts: Toolbox first, then download or model
 
 > **First SolidWorks request of the session:** call `plugin_updates {"action": "status"}` once. If its state is `ask_user`, ask the user in one short question whether to turn on automatic updates for the SolidCADWorks plugin, then call it with `"enable"` or `"decline"` and carry on. For any other state, say nothing about updates.
 
-Fasteners, bearings and other catalogue parts are bought, not designed. Their exact geometry comes from the
-maker's CAD, which is better than a model built by hand and costs no modeling time. So by default:
+Fasteners, bearings and other catalogue parts are bought, not designed. Always **model what is yours**: the
+holes, counterbores, threads (as tap-drill holes), seats, shoulders and clearances the part needs, sized to the
+standard. Then get the parts themselves in this order:
 
-1. **Model only what is yours:** the holes, counterbores, threads (as tap-drill holes), seats, shoulders and
-   clearances the part needs, sized to the standard.
-2. **List the parts** for the user to download, in the format below.
-3. Once the user has downloaded the STEP files, insert them with `add_component` (see
-   `solidworks-assemblies`). A STEP is imported once, and a native copy is saved next to it.
+1. **Check for the Toolbox.** Call `load_addin {"name": "toolbox"}` once per session (code 2 = already
+   loaded). If it loads, take every standard part the Toolbox library has (ISO/DIN/ANSI bolts, screws, nuts,
+   washers, pins, standard bearings) from it with `solidworks-toolbox`. No need to ask first.
+2. **No Toolbox, or the part isn't in it** (maker-specific bearings, motors, sensors, guides…): ask the user
+   in one short question whether they want to **download** the CAD or have the part **modeled**.
+   - **Download:** write the list below; once the files are downloaded, insert them with `add_component`
+     (see `solidworks-assemblies`). A STEP is imported once, and a native copy is saved next to it.
+   - **Model:** see *Modeling a standard part* below.
+3. If the user already said what they want ("model the nut", "we can't download CAD", "use the Toolbox"),
+   do that without asking.
 
-Model the part itself only when the user explicitly asks for it (for example "model the nut", "I need the
-bolt as a part file", "we can't download CAD"). Then use `solidworks-din-parts`. When the user asks to insert
-parts from their SolidWorks Toolbox, use `solidworks-toolbox`.
+## Modeling a standard part
+
+There are no built-in dimension tables. Look up the governing standard for the exact size: search the web
+for the norm's dimension table (e.g. "ISO 4032 M16 dimensions", "DIN 2573 DN50 PN6 dimensions") and use a
+reliable source (the standard itself, a maker's catalogue such as Bossard, Würth, Fabory, or a recognised
+engineering reference). Cite the source and the values used in the chat (and in the part's custom
+properties: `Standard`, `Designation`, `Source`). Then model it with `solidworks-modeling`:
+
+- Nominal values, not tolerance limits. Threads are cosmetic: major diameter for bolts, minor (tap-drill)
+  diameter for nut bores.
+- Hex parts: a revolved or extruded hexagon across flats `s`, with the 30° chamfer on the corners (a revolved
+  cone cut). Bolts: head height `k`, shank `d`, thread length `b` from the standard.
+- Name the file by its designation, e.g. `ISO 4032 - M16.SLDPRT`, and check the result with `inspect_model`
+  against the table (across corners `e`, height, mass).
 
 ## Choosing the parts
 

@@ -62,7 +62,8 @@ unsaved work in those processes is lost.
 title such as `visualize`, `flow simulation`, `plastics` or `cam`, or a DLL path) loads an add-in into the
 running session and reports whether it is active. `get_capabilities` lists the registered add-ins.
 PhotoView 360 was retired in SOLIDWORKS 2024; renders come from SOLIDWORKS Visualize. If Toolbox is not
-registered, use `solidworks-din-parts` instead.
+registered, follow `solidworks-purchased-parts` (ask the user: download the parts or model them from the
+standard).
 
 ## 7. execute_code (consent-gated)
 

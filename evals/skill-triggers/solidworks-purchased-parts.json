@@ -32,8 +32,12 @@
     "should_trigger": true
   },
   {
+    "query": "I need a DIN 933 M8x40 bolt as a part file, we can't download CAD here",
+    "should_trigger": true
+  },
+  {
     "query": "model an M16 hex nut to ISO 4032",
-    "should_trigger": false
+    "should_trigger": true
   },
   {
     "query": "insert four M8x30 ISO 4017 bolts from the Toolbox into the flange holes",

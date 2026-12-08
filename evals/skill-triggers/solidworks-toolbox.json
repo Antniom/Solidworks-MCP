@@ -32,11 +32,7 @@
     "should_trigger": false
   },
   {
-    "query": "add M8 bolts and nuts to hold the flange to the housing",
-    "should_trigger": false
-  },
-  {
-    "query": "model an M16 hex nut to ISO 4032",
+    "query": "mount a NEMA 17 stepper on this bracket",
     "should_trigger": false
   },
   {

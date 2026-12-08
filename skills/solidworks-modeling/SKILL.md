@@ -18,8 +18,9 @@ behave, in what order to use them, and how to check the result. For a complete w
 [reference/recipes.md](reference/recipes.md).
 
 **Standard and bought parts** (bolts, nuts, washers, bearings, motors…) are not modeled by default. Model
-the holes and seats they need, and list the parts for download (`solidworks-purchased-parts`). Model one
-only if the user explicitly asks (`solidworks-din-parts`).
+the holes and seats they need and get the parts as `solidworks-purchased-parts` says (Toolbox if installed,
+else ask: download or model). To model one, look up the standard's dimension table on the web and cite the
+source (details in `solidworks-purchased-parts`).
 
 Related skills: assemblies → `solidworks-assemblies`; drawings → `solidworks-drawings`; FEA → `solidworks-simulation`; manufacturability
 limits → `solidworks-dfm`; dialogs, rebuild errors, a stuck session → `solidworks-diagnostics`.

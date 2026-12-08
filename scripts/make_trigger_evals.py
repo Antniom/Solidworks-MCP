@@ -100,25 +100,6 @@ SETS = {
             "set the material of the part to AISI 304 and give me its mass",
         ],
     },
-    "solidworks-din-parts": {
-        "positive": [
-            "I need a DIN 933 M8x40 bolt as a part file, we can't download CAD here",
-            "model an M16 hex nut to ISO 4032",
-            "build the DN50 PN6 welding flange to DIN 2573 yourself, don't use a catalogue",
-            "modela uma anilha DIN 125 para M10",
-            "model the washers and nuts for M12 in standard sizes as separate parts",
-            "desenha a porca sextavada M20 numa peça nova",
-            "model an ISO 4014 M10x80 partly threaded bolt",
-            "draw me a DIN 127 spring washer for M8 as a solidworks part",
-        ],
-        "negative": [
-            "add M8 bolts and nuts to hold the flange to the housing",
-            "insert four M8x30 ISO 4017 bolts from the Toolbox into the flange holes",
-            "the shaft needs a 6204 bearing in the housing",
-            "add a counterbored M6 hole to the plate",
-            "what's the tap drill size for M10x1.5?",
-        ],
-    },
     "solidworks-purchased-parts": {
         "positive": [
             "add M8 bolts and nuts to hold the flange to the housing",
@@ -129,9 +110,10 @@ SETS = {
             "we need a NEMA 17 stepper on this bracket",
             "add the linear guide rails and carriages to the frame",
             "I downloaded the bolts from traceparts, they're in 91_Fasteners, put them in",
+            "I need a DIN 933 M8x40 bolt as a part file, we can't download CAD here",
+            "model an M16 hex nut to ISO 4032",
         ],
         "negative": [
-            "model an M16 hex nut to ISO 4032",
             "insert four M8x30 ISO 4017 bolts from the Toolbox into the flange holes",
             "add a counterbored M6 hole to the plate",
             "explain the difference between von Mises and Tresca yield criteria",
@@ -149,8 +131,7 @@ SETS = {
         ],
         "negative": [
             "I need a DIN 933 M8x40 bolt as a part file, we can't download CAD here",
-            "add M8 bolts and nuts to hold the flange to the housing",
-            "model an M16 hex nut to ISO 4032",
+            "mount a NEMA 17 stepper on this bracket",
             "add a concentric mate between the pin and the hinge hole",
             "add a counterbored M6 hole to the plate",
         ],
