@@ -205,19 +205,6 @@ SETS = {
             "check if anything collides in the gearbox assembly",
         ],
     },
-    "solidworks-welcome-demo": {
-        "positive": [
-            "I just installed the SolidWorks plugin and restarted, show me it works",
-            "run the welcome demo",
-            "test the solidworks connection with a quick demo part",
-            "is the solidworks mcp working? do something simple to prove it",
-        ],
-        "negative": [
-            "SolidWorks is stuck, there's some dialog open and every tool times out",
-            "model a 120x80x10 mm aluminium mounting plate",
-            "show me sliders so I can play with the size of this part",
-        ],
-    },
 }
 
 

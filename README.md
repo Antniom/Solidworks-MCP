@@ -59,7 +59,6 @@ mechanical-engineering workflows, plus an interactive studio for adjusting dimen
 | `solidworks-purchased-parts` | Default for fasteners, bearings and other catalogue parts: models their holes and seats, takes standard hardware from the Toolbox if installed, otherwise asks whether to download the parts or model them from the standard |
 | `solidworks-toolbox` | SolidWorks Toolbox hardware (first choice when installed) |
 | `solidworks-diagnostics` | Dialogs, rebuild errors, checkpoints, transactions and recovery |
-| `solidworks-welcome-demo` | First-run check and a small demo part after installing |
 
 Trigger test sets for each skill's description are in `evals/skill-triggers/` (regenerate with
 `python scripts/make_trigger_evals.py`). They use the format of the skill-creator description optimiser.
