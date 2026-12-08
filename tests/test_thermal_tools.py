@@ -79,3 +79,32 @@ def test_unknown_body_and_no_match_fail():
     assert err and "no body" in err
     _, _, err = _Ops()._resolve_face_specs(_doc(), [{"body": "Foam", "normal": "+Y"}])
     assert err and "matched no face" in err
+
+
+class _Feat:
+    def __init__(self, name):
+        self.Name = name
+
+
+class _HistBody:
+    def __init__(self, name, feats):
+        self.Name, self._feats = name, [_Feat(f) for f in feats]
+
+    def GetFeatures(self):
+        return tuple(self._feats)
+
+
+def test_match_bodies_falls_back_to_feature_history():
+    a = _HistBody("Split Line1[1]", ["Boss-Extrude1", "Split Line1"])
+    b = _HistBody("Split Line1[2]", ["Boss-Extrude2", "Split Line1"])
+    got, err = ThermalOperations._match_bodies([a, b], "Boss-Extrude1")
+    assert err is None and got == [a]
+    got, err = ThermalOperations._match_bodies([a, b], "Cut-Extrude9")
+    assert got == [] and "no body named" in err
+
+
+def test_part_body_names_for_feature():
+    class _Doc:
+        def GetBodies2(self, *_):
+            return (_HistBody("Split Line1[1]", ["Boss-Extrude1"]), _HistBody("Split Line1[2]", ["Boss-Extrude2"]))
+    assert ThermalOperations._part_body_names_for_feature(_Doc(), "boss-extrude2") == ["Split Line1[2]"]

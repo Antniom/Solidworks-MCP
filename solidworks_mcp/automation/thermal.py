@@ -93,6 +93,17 @@ class ThermalOperations:
         if len(sub) == 1:
             return sub, None
         if not sub:
+            # A body renamed by later features (split line, combine): match the feature in its history.
+            hist = []
+            for b in bodies:
+                try:
+                    feats = _seq(get_attr_or_call(b, "GetFeatures"))
+                except Exception:
+                    feats = []
+                if any(str(get_attr_or_call(f, "Name")).lower() == low for f in feats):
+                    hist.append(b)
+            if hist:
+                return hist, None
             return [], f"no body named '{name}' (have: {[cls._body_name(b) for b in bodies]})"
         return [], f"body '{name}' is ambiguous: {[cls._body_name(b) for b in sub]}"
 
@@ -667,6 +678,20 @@ class ThermalOperations:
             return self._result(False, f"split_faces_at_planes error: {e}", SwErrors.swGeneralError)
 
     # ------------------------------------------------------------------ materials
+    @staticmethod
+    def _part_body_names_for_feature(doc: Any, feature_name: str) -> List[str]:
+        """Current names of the part's solid bodies that the named feature created or modified."""
+        out = []
+        low = str(feature_name).strip().lower()
+        try:
+            for b in _seq(get_attr_or_call(doc, "GetBodies2", 0, False)):
+                feats = _seq(get_attr_or_call(b, "GetFeatures"))
+                if any(str(get_attr_or_call(f, "Name")).lower() == low for f in feats):
+                    out.append(str(get_attr_or_call(b, "Name")))
+        except Exception as e:
+            logger.debug(f"body history lookup failed: {e}")
+        return out
+
     def set_study_body_materials(
         self,
         assignments: Optional[List[Dict[str, Any]]] = None,
@@ -705,6 +730,12 @@ class ThermalOperations:
             idx = [k for k, n in enumerate(names) if target == "*" or n.lower() == low]
             if not idx:
                 idx = [k for k, n in enumerate(names) if low in n.lower()]
+            if not idx:
+                # Bodies are renamed by later features (split lines, combines): 'Boss-Extrude1' from
+                # list_topology becomes 'SolidBody 1(Split Line1[1])' in the study. Find the part body
+                # whose history contains that feature and match its current name.
+                current = self._part_body_names_for_feature(doc, target)
+                idx = [k for k, n in enumerate(names) if any(f"({c.lower()})" in n.lower() for c in current)]
             if not idx:
                 return self._result(False, f"No simulation body matches '{target}' (have: {names}).",
                                     SwErrors.swSelectionFailed)
