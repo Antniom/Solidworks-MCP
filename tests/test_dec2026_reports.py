@@ -54,3 +54,12 @@ def test_folder_write_problem(tmp_path):
     msg = folder_write_problem(missing)
     assert msg and "does not exist" in msg and "not writable" not in msg
     assert not os.listdir(str(tmp_path)), "the write probe must clean up after itself"
+
+
+def test_file_load_errors_match_swconst_tlb():
+    import sys
+    sys.path.insert(0, os.path.dirname(__file__))
+    from test_constants_tlb import get_tlb_enums  # skips when swconst.tlb is not installed
+    from solidworks_mcp.core.com_compat import FILE_LOAD_ERRORS
+    tlb = get_tlb_enums()["swFileLoadError_e"]
+    assert set(FILE_LOAD_ERRORS) == set(tlb.values())

@@ -166,12 +166,15 @@ def open_doc6(app: Any, path: str, doc_type: int, options: int = 1, config: str 
     return doc, err, warn
 
 
-# swFileLoadError_e bits returned by OpenDoc6
+# swFileLoadError_e bits returned by OpenDoc6 (values checked against swconst.tlb in tests)
 FILE_LOAD_ERRORS = {
     1: "generic error", 2: "file not found (or a referenced component file is missing)",
-    4: "ID mismatch", 64: "file is read-only (or locked)", 128: "file is opened by another user",
-    1024: "invalid file type", 2048: "file was saved in a future version",
-    8192: "file was saved in a future version", 65536: "a document with the same name is already open",
+    4: "ID mismatch", 8: "file is read-only", 16: "file is in use by another program (sharing violation)",
+    32: "drawing ANSI update", 64: "sheet scale update", 128: "needs rebuild",
+    256: "base part not loaded", 512: "file is already open", 1024: "invalid file type",
+    2048: "drawing opened in RapidDraft only", 4096: "view-only restrictions",
+    8192: "file was saved in a future version", 16384: "a view references a missing configuration",
+    32768: "drawing surface-finish symbol conversion", 65536: "a document with the same name is already open",
     131072: "file is protected (Liquid Machines)", 262144: "low resources", 524288: "no display data",
     1048576: "an add-in interrupted the load", 2097152: "file requires repair",
     4194304: "file has critical data that needs repair", 8388608: "SolidWorks is busy",

@@ -13,8 +13,11 @@ import os
 import traceback
 from typing import Any, Dict, List, Optional
 
+import pythoncom
+import win32com.client
+
 from ..constants import SwErrors
-from ..core.com_compat import get_attr_or_call, null_dispatch
+from ..core.com_compat import com_out, get_attr_or_call, null_dispatch
 
 logger = logging.getLogger(__name__)
 
@@ -268,6 +271,31 @@ class ReferenceGeometryOperations:
                 cd = num("CenterDistance") if num("CenterDistance") is not None else num("Distance")
                 if cd is not None:
                     out["center_distance"] = L(cd)
+            if not out and n_sel == 2:
+                # IMeasure returned -1 for everything on a plane face + Ø10 cylinder face pair in an
+                # assembly (Dec 2026 report, reproduced on DINA-DRV-000), while each face measured fine
+                # alone. Retry with the other arc options, then fall back to IModelDoc2.ClosestDistance.
+                for arc_opt in (0, 2):
+                    if calc(arc_opt):
+                        d = num("Distance")
+                        if d is not None:
+                            out["min_distance"] = L(d)
+                            break
+                if not out:
+                    try:
+                        sm = doc.SelectionManager
+                        o1, o2 = sm.GetSelectedObject6(1, -1), sm.GetSelectedObject6(2, -1)
+                        p1 = win32com.client.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_VARIANT, None)
+                        p2 = win32com.client.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_VARIANT, None)
+                        d, (q1, q2) = com_out(doc.ClosestDistance(o1, o2, p1, p2), p1, p2)
+                        if d is not None and float(d) >= 0:
+                            out["min_distance"] = L(d)
+                            if q1 and q2 and len(q1) >= 3 and len(q2) >= 3:
+                                out["closest_points_mm"] = [[round(float(c) * 1000.0, 4) for c in q1[:3]],
+                                                            [round(float(c) * 1000.0, 4) for c in q2[:3]]]
+                            out["method"] = "ClosestDistance (IMeasure gave no values)"
+                    except Exception as cd_ex:
+                        logger.debug(f"ClosestDistance fallback failed: {cd_ex}")
             doc.ClearSelection2(True)
             if not out:
                 return self._result(False, f"Measure returned no values for this selection "

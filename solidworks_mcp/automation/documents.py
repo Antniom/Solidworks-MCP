@@ -599,8 +599,9 @@ class DocumentOperations:
                     # component files are missing. The document IS open, so this is a success with a
                     # warning (it used to be "Failed to open (error 2)" while the assembly stayed open).
                     load_warning = (f" [WARNING: SolidWorks opened the file but reported: "
-                                    f"{describe_load_errors(err_val)} (swFileLoadError_e {err_val}). "
-                                    "Run inspect_rebuild_errors to list missing component files.]")
+                                    f"{describe_load_errors(err_val)} (swFileLoadError_e {err_val})."
+                                    + (" Run inspect_rebuild_errors to list missing component files." if err_val & 2 else "")
+                                    + "]")
             
             title = self._get_doc_title(doc)
             if err_val:
