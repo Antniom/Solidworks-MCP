@@ -68,7 +68,7 @@ class EvaluateOperations:
             if action == "mass_properties":
                 mp = get_attr_or_call(doc.Extension, "CreateMassProperty")
                 if mp is None:
-                    return self._result(False, "mass properties unavailable", SwErrors.swGeneralError)
+                    return self._result(False, "mass properties unavailable", SwErrors.swFeatureError)
                 try:
                     mp.UseSystemUnits = True
                 except Exception:
@@ -105,7 +105,7 @@ class EvaluateOperations:
                     why = {1: "invalid input", 2: "faces are not in the same or parallel planes",
                            3: "unable to compute"}.get(int(r[0]) if r else -1, "no result")
                     return self._result(False, f"section properties failed: {why}; pick planar faces",
-                                        SwErrors.swGeneralError)
+                                        SwErrors.swFeatureError)
                 data = {"area_mm2": round(r[1] * 1e6, 4), "centroid": [mm(v) for v in r[2:5]],
                         "moments_of_inertia_m4": {"xx": r[5], "yy": r[6], "zz": r[7], "-xy": r[8], "-zx": r[9], "-yz": r[10]},
                         "polar_moment_m4": r[11], "principal_angle_deg": round(math.degrees(r[12]), 4),
@@ -196,7 +196,7 @@ class EvaluateOperations:
                 rows = [{"body": meta[r][0], "face": meta[r][1], "thickness": mm(t), "point": [mm(v) for v in meta[r][2]]}
                         for r, t in sorted(best.items(), key=lambda kv: kv[1])]
                 if not rows:
-                    return self._result(False, "no wall found by the inward rays", SwErrors.swGeneralError)
+                    return self._result(False, "no wall found by the inward rays", SwErrors.swFeatureError)
                 thin = [r for r in rows if min_thickness is not None and r["thickness"] < float(min_thickness)]
                 return self._result(True, f"Thickness: minimum {rows[0]['thickness']} at face {rows[0]['face']} "
                                           f"(body {rows[0]['body']}), maximum {rows[-1]['thickness']}"
@@ -238,7 +238,7 @@ class EvaluateOperations:
                                     for q in (q1, q2) if q is not None]})
         rows.sort(key=lambda r: r["distance"])
         if not rows:
-            return self._result(False, "no distances could be measured", SwErrors.swGeneralError)
+            return self._result(False, "no distances could be measured", SwErrors.swFeatureError)
         return self._result(True, f"Minimum clearance {rows[0]['distance']} between {rows[0]['a']} and {rows[0]['b']} "
                                   f"({len(rows)} pairs; 0 = touching or overlapping, use check_interference)",
                             SwErrors.swSuccess, {"pairs": rows[:200], "min": rows[0]})

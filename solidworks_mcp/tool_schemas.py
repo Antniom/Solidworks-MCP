@@ -916,6 +916,18 @@ def _build_tools() -> List[Tool]:
                 "flip": {"type": "boolean", "default": False}, "unit": {"type": "string", "enum": ["mm", "inch", "m", "cm"]}},
                 "required": ["neutral", "faces", "angle"], "additionalProperties": False}),
         Tool(
+            name="thread",
+            description=("Modelled helical thread (Thread feature) from a circular edge: type 'Metric Die' (external, "
+                         "on a shaft) or 'Metric Tap' (internal, in a hole), size from the thread profile library "
+                         "(e.g. 'M10x1.5'), depth (default: the whole face), cut=false to add material. For drawings "
+                         "only, cosmetic_thread is lighter."),
+            inputSchema={"type": "object", "properties": {
+                "edge": _PT3, "type": {"type": "string", "default": "Metric Die"},
+                "size": {"type": "string", "default": "M10x1.5"}, "depth": {"type": "number", "exclusiveMinimum": 0},
+                "cut": {"type": "boolean", "default": True}, "reverse": {"type": "boolean", "default": False},
+                "unit": {"type": "string", "enum": ["mm", "inch", "m", "cm"]}},
+                "required": ["edge"], "additionalProperties": False}),
+        Tool(
             name="cosmetic_thread",
             description=("Cosmetic thread on a hole or shaft: edge = a point on the circular edge where the thread "
                          "starts, diameter = the thread's major diameter (shaft) or minor diameter (hole) as drawn, "
@@ -995,7 +1007,8 @@ def _build_tools() -> List[Tool]:
                 "- planar: a closed sketch, or edges forming a closed loop.\n"
                 "- offset: faces, distance (0 = copy), reverse.\n"
                 "- fill: edges bounding a gap (patch), form_solid, merge.\n"
-                "- ruled: edges, distance (normal to the surface), reverse.\n"
+                "- ruled: edges, distance, reverse; side 'normal' tries a surface normal to the face first (default: "
+                "tangent).\n"
                 "- knit: faces of the surfaces to join; form_solid=true for a closed volume.\n"
                 "- trim: sketch = the trim line in a sketch facing the surface, faces = the surface face(s), "
                 "remove = a point on each piece to delete.\n"
@@ -1015,7 +1028,7 @@ def _build_tools() -> List[Tool]:
                     "remove": {"type": "array", "items": _PT3, "minItems": 1},
                     "depth": {"type": "number", "exclusiveMinimum": 0}, "distance": {"type": "number"},
                     "angle": {"type": "number", "default": 360}, "thickness": {"type": "number", "exclusiveMinimum": 0},
-                    "side": {"type": "string", "enum": ["one", "two", "both"], "default": "one"},
+                    "side": {"type": "string", "enum": ["one", "two", "both", "normal", "tangent"], "default": "one"},
                     "both_directions": {"type": "boolean", "default": False}, "reverse": {"type": "boolean", "default": False},
                     "form_solid": {"type": "boolean", "default": False}, "merge": {"type": "boolean", "default": True},
                     "closed": {"type": "boolean", "default": False}, "linear": {"type": "boolean", "default": False},
@@ -1028,13 +1041,13 @@ def _build_tools() -> List[Tool]:
         Tool(
             name="sheet_metal_edit",
             description=("More sheet-metal features on an existing sheet-metal part: action 'hem' (edges, hem_type "
-                         "closed/open/teardrop/rolled/double, position inside/outside, length, gap); 'sketched_bend' "
+                         "closed/open/teardrop/rolled/double, position inside/outside, length, gap); 'miter_flange' (sketch = flange profile on a plane normal to the first edge at its end, edges); 'sketched_bend' "
                          "(sketch = one line drawn ON the face - create_sketch face_point -, face = the side that stays "
                          "fixed, angle, radius); 'jog' (same, plus offset); 'convert' a solid to sheet metal (face = fixed "
                          "face, thickness, radius); 'closed_corner' (faces = flange end faces); 'flatten' / 'fold' the "
                          "part (for drawings use export_flat_pattern_dxf)."),
             inputSchema={"type": "object", "properties": {
-                "action": {"type": "string", "enum": ["hem", "sketched_bend", "jog", "convert", "closed_corner", "flatten", "fold"]},
+                "action": {"type": "string", "enum": ["hem", "miter_flange", "sketched_bend", "jog", "convert", "closed_corner", "flatten", "fold"]},
                 "edges": {"type": "array", "items": _MODEL_REF, "minItems": 1, "description": _MODEL_REF_HINT}, "faces": {"type": "array", "items": _MODEL_REF, "minItems": 1, "description": _MODEL_REF_HINT}, "face": _MODEL_REF, "sketch": {"type": "string"},
                 "hem_type": {"type": "string", "enum": ["closed", "open", "teardrop", "rolled", "double"], "default": "closed"},
                 "position": {"type": "string", "enum": ["inside", "outside"], "default": "inside"},
@@ -1100,10 +1113,13 @@ def _build_tools() -> List[Tool]:
             description=("Assembly operations: 'linear_pattern' of components (direction = an edge/axis/face, count, "
                          "spacing; optional direction2/count2/spacing2); 'circular_pattern' (axis = an axis, cylinder or "
                          "circular edge, count, angle = total degrees); 'mirror' components about plane; 'replace' one "
-                         "component with new_path (all_instances, mates re-attached where possible). components are "
+                         "component with new_path (all_instances, mates re-attached where possible); 'cavity' subtracts "
+                         "components[1:] (the parts) from components[0] (the mold block), scaled up by shrinkage %. "
+                         "components are "
                          "names from list_components."),
             inputSchema={"type": "object", "properties": {
-                "action": {"type": "string", "enum": ["linear_pattern", "circular_pattern", "mirror", "replace"]},
+                "action": {"type": "string", "enum": ["linear_pattern", "circular_pattern", "mirror", "replace", "cavity"]},
+                "shrinkage": {"type": "number", "minimum": 0, "description": "cavity: scale-up %"},
                 "components": {"type": "array", "items": {"type": "string"}, "minItems": 1},
                 "direction": _MODEL_REF, "direction2": _MODEL_REF, "axis": _MODEL_REF, "plane": _MODEL_REF,
                 "count": {"type": "integer", "minimum": 2, "default": 2}, "spacing": {"type": "number", "exclusiveMinimum": 0},
@@ -1201,14 +1217,18 @@ def _build_tools() -> List[Tool]:
             description=("Motion studies in the active assembly: 'create' (name, study_type animation / basic_motion / "
                          "motion_analysis - the last needs load_addin motion -, duration s); 'add_motor' (motor rotary / "
                          "linear, location = a cylindrical face or circular edge (rotary) or a face/edge (linear), "
-                         "speed rpm or mm/s, optional direction and relative_to component); 'rotate_model' (axis x/y/z, "
+                         "speed rpm or mm/s, optional direction and relative_to component); 'add_spring' (location and "
+                         "direction = the two faces it joins, speed = spring constant N/mm, time = free length mm; basic "
+                         "motion or motion analysis); 'mate_keyframe' (animation: relative_to = a distance/angle mate, "
+                         "time s, speed = the mate value then); 'rotate_model' (axis x/y/z, "
                          "revolutions, duration) and 'explode' (needs an exploded view) animations; 'calculate'; "
                          "'frames' saves frame_count PNG frames of the study to the folder filepath; 'list'. SOLIDWORKS "
                          "Visualize imports the motion study from the saved assembly."),
             inputSchema={
                 "type": "object",
                 "properties": {
-                    "action": {"type": "string", "enum": ["create", "list", "add_motor", "rotate_model", "explode", "calculate", "frames"]},
+                    "action": {"type": "string", "enum": ["create", "list", "add_motor", "add_spring", "mate_keyframe", "rotate_model", "explode", "calculate", "frames"]},
+                    "time": {"type": "number", "minimum": 0, "description": "mate_keyframe: key time (s); add_spring: free length (mm)"},
                     "name": {"type": "string"},
                     "study_type": {"type": "string", "enum": ["animation", "basic_motion", "motion_analysis"], "default": "animation"},
                     "duration": {"type": "number", "exclusiveMinimum": 0},
@@ -1932,12 +1952,13 @@ def _build_tools() -> List[Tool]:
             description=(
                 "Thermal boundary condition on a face set of the active thermal-model part (thermal study). "
                 "convection: value = h (W/m2K) + bulk_temperature_c; temperature: value = fixed temperature (C); "
-                "heat_flux: value = W/m2; heat_power: value = W total. Reports the matched face count and area (check it)."
+                "heat_flux: value = W/m2; heat_power: value = W total; radiation: value = emissivity (0-1) + "
+                "bulk_temperature_c = ambient (surface to ambient). Reports the matched face count and area (check it)."
             ),
             inputSchema={
                 "type": "object",
                 "properties": {
-                    "load_type": {"type": "string", "enum": ["convection", "temperature", "heat_flux", "heat_power"], "default": "convection"},
+                    "load_type": {"type": "string", "enum": ["convection", "temperature", "heat_flux", "heat_power", "radiation"], "default": "convection"},
                     "faces": {"type": "array", "items": {
                             "type": "object",
                             "description": "Face spec: {point:[x,y,z] mm, body?} | {body, normal:'+X'..'-Z', at?: mm, tol?: mm} | {body, all:true}; optional within:{x:[a,b],y:[a,b],z:[a,b]} (mm, face box centre). body '*' = every body."

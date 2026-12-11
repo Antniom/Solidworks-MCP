@@ -86,9 +86,28 @@ class FabricationOperations:
                     return self._run_feature(doc, "Sketched bend", lambda: fm.InsertSheetMetal3dBend(
                         math.radians(float(angle)), use_default_r, r_m, bool(reverse), 1, _nv()),
                         "The sketch must hold one straight line across the face; the picked face stays fixed.")
+                # angle in DEGREES here (radians built nothing); DimPos 0 / BendPos 0 (probed); returns nothing
                 return self._run_feature(doc, "Jog", lambda: doc.InsertSheetMetalJog(
-                    math.radians(float(angle)), r_m or 0.001, m(offset), bool(reverse), True, 1, 1),
+                    float(angle), r_m or 0.002, m(offset), bool(reverse), True, 0, 0),
                     "The sketch must hold one straight line across the face.", {"offset": offset})
+            if action == "miter_flange":
+                if not sketch or not edges:
+                    return self._result(False, "miter_flange needs sketch (the flange profile, drawn on a plane normal "
+                                               "to the first edge at its end) and edges (the edges to run along)",
+                                        SwErrors.swInvalidParameter)
+                doc.ClearSelection2(True)
+                if not self._select_sketch(doc, sketch, False, 0):
+                    return self._result(False, f"sketch '{sketch}' not found", SwErrors.swSelectionError)
+                for ed in edges:
+                    if not isinstance(ed, dict) or "edge" not in ed:
+                        return self._result(False, "edges are {\"edge\": [x, y, z]}", SwErrors.swInvalidParameter)
+                    r = self._select_nearest_topology(doc, "edge", [m(c) for c in ed["edge"]], 0, True)
+                    if not r.get("success"):
+                        return self._result(False, f"edge not found: {r.get('message')}", SwErrors.swSelectionError)
+                return self._run_feature(doc, "Miter flange", lambda: fm.InsertSheetMetalMiterFlange(
+                    use_default_r, r_m, m(gap), True, True, 0.5, 0.0, 0.0, 1, True, 1, 0.0, 0.0, _nv()),
+                    "The profile sketch must start at the end of the first edge, on a plane normal to it.",
+                    {"edges": len(edges)}, "add")
             if action == "convert":
                 if not face or not thickness:
                     return self._result(False, "convert needs face (the fixed face) and thickness", SwErrors.swInvalidParameter)
@@ -116,7 +135,8 @@ class FabricationOperations:
                 return self._result(done, f"Bend state is now {'flattened' if now == 2 else 'folded' if now in (1, 3) else now}",
                                     SwErrors.swSuccess if done else SwErrors.swFeatureError,
                                     {"bend_state": now})
-            return self._result(False, "action must be hem, sketched_bend, jog, convert, closed_corner, flatten or fold",
+            return self._result(False, "action must be hem, miter_flange, sketched_bend, jog, convert, closed_corner, "
+                                       "flatten or fold",
                                 SwErrors.swInvalidParameter)
         except Exception as e:
             return self._err(e, f"sheet_metal_edit {action}")
@@ -346,7 +366,7 @@ class FabricationOperations:
                 res = self._run_feature(doc, "Shut-off surfaces", lambda: get_attr_or_call(fm, "InsertMoldShutOffSurface"),
                                         "Needs a parting line first; edges = the through-hole loops to close.",
                                         subfeature=True)
-                if res.get("success") and self._feature_by_name(doc, res["data"].get("feature_name")) is None:
+                if not res.get("success") and "not in the feature tree" in str(res.get("message")) and not edges:
                     return self._result(True, "No shut-off surfaces needed (the part has no through-holes); the parting "
                                               "line already made the core and cavity surfaces.", SwErrors.swSuccess,
                                         {"shutoff": None})

@@ -133,7 +133,7 @@ class DrawingToolOperations:
             def new_view_result(what, created):
                 n1 = len(self._drawing_views(doc))
                 if created is None or n1 <= n_views0:
-                    return self._result(False, f"The {what} was not created.", SwErrors.swGeneralError)
+                    return self._result(False, f"The {what} was not created.", SwErrors.swFeatureError)
                 return self._result(True, f"{what} '{self._view_name(created)}' created", SwErrors.swSuccess,
                                     {"created_view_name": self._view_name(created), "view_count": n1})
 
@@ -170,7 +170,7 @@ class DrawingToolOperations:
                 doc.ClearSelection2(True)
                 if not ok:
                     return self._result(False, "Broken-out section was not created (the outline must lie on the view "
-                                               "and the depth must reach material).", SwErrors.swGeneralError)
+                                               "and the depth must reach material).", SwErrors.swFeatureError)
                 return self._result(True, f"Broken-out section in '{vname}', depth {depth}", SwErrors.swSuccess,
                                     {"view": vname})
             if action == "auxiliary_view":
@@ -192,14 +192,14 @@ class DrawingToolOperations:
                 doc.ClearSelection2(True)
                 if not n:
                     return self._result(False, "No balloons were added (the view needs a BOM or an assembly with "
-                                               "components; insert_bom_table first).", SwErrors.swGeneralError)
+                                               "components; insert_bom_table first).", SwErrors.swFeatureError)
                 return self._result(True, f"{n} balloon(s) added to '{vname}'", SwErrors.swSuccess, {"balloons": n})
             if action == "center_marks":
                 if v is None:
                     return self._result(False, "center_marks needs a view", SwErrors.swSelectionError)
                 ok = v.AutoInsertCenterMarks2(7, 11, True, True, True, 0.0025, 0.0025, True, True, 0.0)
                 return self._result(bool(ok), f"Center marks {'inserted' if ok else 'not inserted'} in '{vname}'",
-                                    SwErrors.swSuccess if ok else SwErrors.swGeneralError, {"view": vname})
+                                    SwErrors.swSuccess if ok else SwErrors.swFeatureError, {"view": vname})
             if action == "centerlines":
                 # IDrawingDoc.InsertCenterLine2 draws a centreline between two selected edges (or on a selected
                 # cylindrical face); it inserts nothing for a whole view.
@@ -215,14 +215,14 @@ class DrawingToolOperations:
                 doc.ClearSelection2(True)
                 return self._result(cl is not None, "Centerline " + ("inserted" if cl is not None else "not inserted (pick two "
                                                                     "parallel edges)"),
-                                    SwErrors.swSuccess if cl is not None else SwErrors.swGeneralError)
+                                    SwErrors.swSuccess if cl is not None else SwErrors.swFeatureError)
             if action == "note":
                 if not text or xm is None or ym is None:
                     raise ValueError("note needs text and x, y")
                 doc.ClearSelection2(True)
                 note = doc.InsertNote(str(text))
                 if note is None:
-                    return self._result(False, "note was not created", SwErrors.swGeneralError)
+                    return self._result(False, "note was not created", SwErrors.swFeatureError)
                 self._annotation_at(note, xm, ym)
                 return self._result(True, f"Note added at ({x}, {y})", SwErrors.swSuccess, {"text": text})
             if action == "gtol":
@@ -234,7 +234,7 @@ class DrawingToolOperations:
                     doc.ClearSelection2(True)
                 g = get_attr_or_call(doc, "InsertGtol")
                 if g is None:
-                    return self._result(False, "GD&T frame was not created", SwErrors.swGeneralError)
+                    return self._result(False, "GD&T frame was not created", SwErrors.swFeatureError)
                 sym = _GTOL.get(str(symbol).lower(), symbol)
                 d = list(datums or []) + ["", "", ""]
                 g.SetFrameSymbols2(1, sym, False, "", False, "", "", "", "")
@@ -247,7 +247,7 @@ class DrawingToolOperations:
                 select_edge_in_view()
                 tag = get_attr_or_call(doc, "InsertDatumTag2")
                 if tag is None:
-                    return self._result(False, "datum tag was not created (pick a model edge in a view)", SwErrors.swGeneralError)
+                    return self._result(False, "datum tag was not created (pick a model edge in a view)", SwErrors.swFeatureError)
                 if label:
                     try:
                         tag.SetLabel(str(label))
@@ -266,7 +266,7 @@ class DrawingToolOperations:
                                                               str(roughness or "Ra 3.2"), "", "")
                 doc.ClearSelection2(True)
                 return self._result(bool(sf), f"Surface finish {'added' if sf else 'not added'}",
-                                    SwErrors.swSuccess if sf else SwErrors.swGeneralError, {"roughness": roughness or "Ra 3.2"})
+                                    SwErrors.swSuccess if sf else SwErrors.swFeatureError, {"roughness": roughness or "Ra 3.2"})
             if action == "sheet_scale":
                 if not scale or len(scale) != 2:
                     raise ValueError("sheet_scale needs scale [numerator, denominator], e.g. [1, 2]")
@@ -306,7 +306,7 @@ class DrawingToolOperations:
                         t = v.InsertHoleTable2(False, xm, ym, 1, "A", tpl)
                 doc.ClearSelection2(True)
                 if t is None:
-                    return self._result(False, f"{action} was not created", SwErrors.swGeneralError)
+                    return self._result(False, f"{action} was not created", SwErrors.swFeatureError)
                 rows = None
                 for getter in (lambda: get_attr_or_call(t, "RowCount"),
                                lambda: get_attr_or_call(get_attr_or_call(t, "GetTableAnnotations")[0], "RowCount")):
@@ -317,7 +317,7 @@ class DrawingToolOperations:
                         continue
                 if action == "hole_table" and rows is not None and rows <= 1:
                     return self._result(False, "The hole table has no holes: points must be on the face that the holes "
-                                               "go through, edge on a vertex of that face.", SwErrors.swGeneralError,
+                                               "go through, edge on a vertex of that face.", SwErrors.swFeatureError,
                                         {"rows": rows})
                 return self._result(True, f"{action.replace('_', ' ')} inserted" + (f" ({rows} rows)" if rows else ""),
                                     SwErrors.swSuccess, {"rows": rows, "template": tpl})

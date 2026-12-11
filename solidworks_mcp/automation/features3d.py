@@ -75,6 +75,19 @@ class Feature3DOperations:
         except Exception:
             return None
 
+    def _feature_names(self, doc) -> List[str]:
+        out = []
+        f = get_attr_or_call(doc, "FirstFeature")
+        guard = 0
+        while f is not None and guard < 50000:
+            guard += 1
+            try:
+                out.append(str(get_attr_or_call(f, "Name")))
+            except Exception:
+                pass
+            f = get_attr_or_call(f, "GetNextFeature")
+        return out
+
     def _last_feature(self, doc):
         try:
             return doc.FeatureByPositionReverse(0)
@@ -86,8 +99,7 @@ class Feature3DOperations:
                      subfeature: bool = False, reselect: Optional[Callable[[], Optional[Dict]]] = None) -> Dict:
         """Build a feature and report it. build() returns the feature, True/False, or None."""
         pre = capture_pre_mutation_state(doc)
-        last_before = self._last_feature(doc)
-        name_before = str(get_attr_or_call(last_before, "Name")) if last_before is not None else None
+        names_before = set(self._feature_names(doc))
         v0, n0 = self._volume_and_bodies(doc)
         if reselect is not None:
             # capture_pre_mutation_state clears some selections (solid bodies): select again now.
@@ -101,9 +113,11 @@ class Feature3DOperations:
             pass
         feat = ret if (ret is not None and not isinstance(ret, bool)) else None
         if feat is None:
-            last = self._last_feature(doc)
-            if last is not None and str(get_attr_or_call(last, "Name")) != name_before:
-                feat = last
+            # Methods that return nothing (Jog, helix, ...): find the new top-level feature by name. Not "the
+            # last feature": sheet-metal parts keep Flat-Pattern at the end of the tree.
+            new = [n for n in self._feature_names(doc) if n not in names_before]
+            if new:
+                feat = self._feature_by_name(doc, new[-1])
         if feat is None:
             return self._result(False, f"SolidWorks did not create the {what}." + (f" {fail_hint}" if fail_hint else ""),
                                 SwErrors.swFeatureError, extra or {})
@@ -111,9 +125,14 @@ class Feature3DOperations:
             doc.EditRebuild3()
         except Exception:
             pass
-        # Sub-features (a cosmetic thread sits under its hole feature) do not raise the top-level count.
-        ok, msg, diag = (True, "", None) if subfeature else verify_mutation_post_condition(doc, feat, pre, "feature")
+        # Sub-features (a cosmetic thread sits under its hole feature) do not raise the top-level count, so
+        # check instead that the returned feature is really in the tree (a shut-off surface came back named
+        # but was not in the tree).
         name = str(get_attr_or_call(feat, "Name"))
+        if subfeature:
+            ok, msg, diag = (self._feature_by_name(doc, name) is not None), "the feature is not in the feature tree", None
+        else:
+            ok, msg, diag = verify_mutation_post_condition(doc, feat, pre, "feature")
         if not ok:
             return self._result(False, f"{what} '{name}' failed verification: {msg}", SwErrors.swFeatureError, diag)
         v1, n1 = self._volume_and_bodies(doc)
@@ -267,6 +286,42 @@ class Feature3DOperations:
                                      subfeature=True)
         except Exception as e:
             return self._err(e, "cosmetic thread")
+
+    def thread(self, edge: List[float], type: str = "Metric Die", size: str = "M10x1.5", depth: Optional[float] = None,
+               cut: bool = True, reverse: bool = False, unit: Optional[str] = None) -> Dict:
+        """Modelled helical thread (Thread feature) starting at a circular edge: type 'Metric Die' (external,
+        on a shaft) or 'Metric Tap' (internal, in a hole); size from the thread profile library (e.g. 'M10x1.5')."""
+        try:
+            doc, err = self._part_doc()
+            if err:
+                return err
+            sel = self._select_model_refs([{"edge": edge}], unit)
+            if sel:
+                return sel
+            sm = doc.SelectionManager
+            ed = sm.GetSelectedObject6(1, -1)
+            doc.ClearSelection2(True)
+            fm = doc.FeatureManager
+            from .assembly_tools import set_prop
+
+            def build():
+                td = fm.CreateDefinition(87)  # swFmSweepThread
+                get_attr_or_call(td, "InitializeThreadData")
+                set_prop(td, "Edge", ed)
+                set_prop(td, "Type", str(type))
+                set_prop(td, "Size", str(size))
+                set_prop(td, "ThreadMethod", 0 if cut else 1)  # swThreadMethod_Cut / _Extrude
+                if depth:
+                    set_prop(td, "EndCondition", 0)  # blind
+                    set_prop(td, "BlindDepth", self._units.to_meters(float(depth), unit))
+                set_prop(td, "ReverseDirection", bool(reverse))
+                return fm.CreateFeature(td)
+            return self._run_feature(doc, "Thread", build,
+                                     "Pick the circular start edge; type/size must exist in the thread profile library "
+                                     "(e.g. 'Metric Die' M10x1.5 on a 10 mm shaft, 'Metric Tap' in a tapped hole).",
+                                     {"type": type, "size": size}, "remove" if cut else "add")
+        except Exception as e:
+            return self._err(e, "thread")
 
     # ---------------------------------------------------------------- reference geometry
     def reference_geometry(self, kind: str, references: Optional[List[Dict[str, Any]]] = None,

@@ -270,18 +270,22 @@ class ThermalOperations:
           'temperature' value = fixed temperature (°C)
           'heat_flux'   value = W/m² into the faces
           'heat_power'  value = W in total over the faces
+          'radiation'   value = emissivity (0..1), bulk_temperature_c = ambient temperature (°C), surface to
+                        ambient (view factor 1)
         """
         doc, study, err = self._thermal_study(study_name)
         if err:
             return err
         lt = (load_type or "").strip().lower()
-        if lt not in ("convection", "temperature", "heat_flux", "heat_power"):
-            return self._result(False, f"Unknown load_type '{load_type}' (convection, temperature, heat_flux, heat_power).",
-                                SwErrors.swInvalidParameters)
+        if lt not in ("convection", "temperature", "heat_flux", "heat_power", "radiation"):
+            return self._result(False, f"Unknown load_type '{load_type}' (convection, temperature, heat_flux, heat_power, "
+                                       "radiation).", SwErrors.swInvalidParameters)
         if value is None:
             return self._result(False, "value is required.", SwErrors.swInvalidParameters)
-        if lt == "convection" and bulk_temperature_c is None:
-            return self._result(False, "convection needs bulk_temperature_c.", SwErrors.swInvalidParameters)
+        if lt in ("convection", "radiation") and bulk_temperature_c is None:
+            return self._result(False, f"{lt} needs bulk_temperature_c.", SwErrors.swInvalidParameters)
+        if lt == "radiation" and not (0.0 < float(value) <= 1.0):
+            return self._result(False, "radiation value is the emissivity, between 0 and 1.", SwErrors.swInvalidParameters)
         flist, summary, ferr = self._resolve_face_specs(doc, faces)
         if ferr:
             return self._result(False, ferr, SwErrors.swSelectionFailed)
@@ -299,6 +303,9 @@ class ThermalOperations:
             elif lt == "heat_flux":
                 obj = lrm.AddHeatFlux(flist, err_var)
                 begin, end = "HeatFluxBeginEdit", "HeatFluxEndEdit"
+            elif lt == "radiation":
+                obj = lrm.AddRadiation(0, flist, err_var)  # 0 = surface to ambient
+                begin, end = "RadiationBeginEdit", "RadiationEndEdit"
             else:
                 obj = lrm.AddHeatPower(flist, err_var)
                 begin, end = "HeatPowerBeginEdit", "HeatPowerEndEdit"
@@ -321,6 +328,14 @@ class ThermalOperations:
             elif lt == "heat_flux":
                 obj.Unit = UNIT_SI
                 obj.HFValue = float(value)
+            elif lt == "radiation":
+                obj.Unit = UNIT_SI
+                obj.Emmisivity = float(value)
+                obj.AmbientTemperature = float(bulk_temperature_c) + 273.15
+                try:
+                    obj.ViewFactor = 1.0
+                except Exception:
+                    pass
             else:
                 obj.Unit = UNIT_SI
                 obj.HPValue = float(value)

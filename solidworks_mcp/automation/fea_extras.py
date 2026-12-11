@@ -103,13 +103,17 @@ class FeaExtraOperations:
                 cf, (code,) = com_out(lrm.AddCentrifugalForce(ent, e), e)
                 if cf is None or code:
                     return self._result(False, f"AddCentrifugalForce failed (error {code})", SwErrors.swSimulationError)
-                get_attr_or_call(cf, "CentrifugalForceBeginEdit")
+                get_attr_or_call(cf, "CFForceBeginEdit")
+                set_err = None
                 try:
                     cf.Unit = 0
                     cf.AngularVelocity = float(rpm) * 2.0 * math.pi / 60.0
-                except Exception:
-                    pass
-                get_attr_or_call(cf, "CentrifugalForceEndEdit")
+                except Exception as ex:
+                    set_err = ex
+                get_attr_or_call(cf, "CFForceEndEdit")
+                if set_err is not None:
+                    return self._result(False, f"Centrifugal load added but its speed could not be set: {set_err}",
+                                        SwErrors.swSimulationError)
                 return self._result(True, f"Centrifugal load {rpm} rpm in '{sname}'", SwErrors.swSuccess, {"rpm": rpm})
             if action == "torque":
                 if not faces or not axis or value is None:

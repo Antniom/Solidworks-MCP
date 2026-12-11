@@ -1110,6 +1110,7 @@ _TOOL_HANDLERS: Dict[str, Callable[[dict], Dict[str, Any]]] = {
     'rib': _auto('rib', 'sketch', 'thickness', ('both_sides', True), ('flip_side', False), ('flip_material', False),
                  ('normal_to_sketch', False), ('draft_angle', 0.0), 'unit'),
     'draft': _auto('draft', 'neutral', 'faces', 'angle', ('flip', False), 'unit'),
+    'thread': _auto('thread', 'edge', ('type', 'Metric Die'), ('size', 'M10x1.5'), 'depth', ('cut', True), ('reverse', False), 'unit'),
     'cosmetic_thread': _auto('cosmetic_thread', 'edge', 'diameter', 'depth', ('through', False), ('note', ''), 'unit'),
     'reference_geometry': _auto('reference_geometry', 'kind', 'references', 'origin', 'rotation_deg', 'unit'),
     'body_edit': _auto('body_edit', 'action', 'bodies', 'tool', 'unit'),
@@ -1131,7 +1132,7 @@ _TOOL_HANDLERS: Dict[str, Callable[[dict], Dict[str, Any]]] = {
                       'components', 'unit'),
     'assembly_edit': _auto('assembly_edit', 'action', 'components', 'direction', 'direction2', ('count', 2), 'spacing',
                            ('count2', 1), 'spacing2', 'axis', ('angle', 360.0), ('equal_spacing', True), ('reverse', False),
-                           'plane', 'new_path', ('all_instances', False), 'unit'),
+                           'plane', 'new_path', ('all_instances', False), 'shrinkage', 'unit'),
     'advanced_mate': _auto('advanced_mate', 'type', 'entities', 'plane', 'width', 'tab', 'ratio', 'pitch', 'diameter',
                            'components', ('reverse', False), 'unit'),
     'drawing_annotate': _auto('drawing_annotate', 'action', 'view', 'x', 'y', 'center', 'radius', 'points', 'scale',
@@ -1141,7 +1142,7 @@ _TOOL_HANDLERS: Dict[str, Callable[[dict], Dict[str, Any]]] = {
                        'rpm', 'study_name', 'unit'),
     'motion_study': _auto('motion_study', 'action', 'name', ('study_type', 'animation'), 'duration', ('motor', 'rotary'),
                           'location', 'direction', 'relative_to', 'speed', ('axis', 'y'), ('revolutions', 1),
-                          ('frame_count', 24), 'filepath', 'unit'),
+                          ('frame_count', 24), 'filepath', 'time', 'unit'),
     'face_edit': _auto('face_edit', 'action', 'faces', 'distance', 'translate', ('patch', 'patch'), ('reverse', False), 'unit'),
     'sketch_edit': _auto('sketch_edit', 'action', 'entities', 'model_entities', 'radius', 'distance', 'distance2',
                          'angle', ('chamfer_type', 'equal_distance'), ('both_directions', False), ('chain', True),
@@ -1256,7 +1257,7 @@ def _dispatch_dialog_tool(name: str, arguments: dict) -> Dict[str, Any]:
 
 _PART_MUTATING_TOOLS = {
     "extrude_sketch",
-    "loft", "sweep", "rib", "draft", "cosmetic_thread", "body_edit", "wrap", "face_edit", "surface",
+    "loft", "sweep", "rib", "draft", "cosmetic_thread", "thread", "body_edit", "wrap", "face_edit", "surface",
     "sheet_metal_edit", "weldment", "mold",
     "scale_body",
     "sweep_tube",
@@ -1412,6 +1413,11 @@ _REBUILD_HEAVY_TOOLS = frozenset({
     "manage_subassembly_kinematics", "modify_feature_by_path", "inspect_model", "verify_model",
     "inspect_rebuild_errors", "move_bodies", "create_simulation_study", "set_study_body_materials",
     "add_thermal_load", "apply_thermal_zones", "split_faces_at_planes", "show_thermal_plot", "set_study_material", "add_study_load", "add_study_fixture",
+    # Dec 2026 tools: each builds a feature and rebuilds the document (an assembly rebuild of a ~500-component
+    # top level takes 70-105 s, MCP-070/071)
+    "loft", "sweep", "rib", "draft", "cosmetic_thread", "thread", "body_edit", "curve", "wrap", "face_edit", "surface",
+    "sheet_metal_edit", "weldment", "mold", "assembly_edit", "advanced_mate", "evaluate", "fea_setup",
+    "drawing_annotate", "sketch_edit",
 })
 
 
@@ -1442,6 +1448,14 @@ def get_tool_timeout(tool_name: str, cfg: Any, arguments: Optional[dict] = None)
             n = 11
         per_step = 120.0 if (arguments or {}).get("check_interference") else 60.0
         return min(1800.0, max(float(getattr(cfg, "default_timeout", 60.0)), 60.0 + n * per_step))
+    if tool_name == "motion_study" and arguments:
+        # calculate / frames step the study; frames also capture one image per frame
+        try:
+            n = int(arguments.get("frame_count") or 24)
+        except (TypeError, ValueError):
+            n = 24
+        per = 6.0 if str(arguments.get("action")) == "frames" else 0.0
+        return min(3600.0, max(float(getattr(cfg, "rebuild_timeout", 300.0)), 60.0 + n * per))
     if tool_name in _REBUILD_HEAVY_TOOLS:
         # Each of these rebuilds the active document; a ~500-component top-level assembly with
         # flexible subassemblies takes 70-105 s per rebuild (MCP-070/071).

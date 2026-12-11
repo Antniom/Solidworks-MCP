@@ -115,10 +115,21 @@ class SurfaceOperations:
                 empty = win32com.client.VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_VARIANT, [])
                 build = lambda: fm.InsertFillSurface2(3, opts, empty, empty, empty, empty)  # noqa: E731
             elif kind == "ruled":
-                sel_refs(edges, 0, "edges")
+                sel_refs(edges, 4, "edges")  # mark 4 = default face side (API help; mark 6 = the other face)
                 d = m(distance or 10)
-                build = lambda: fm.InsertRuledSurfaceFromEdge2(2, d, False, bool(reverse), False,  # noqa: E731
-                                                               0.0, False, 0.0, 0.0, 0.0, False)
+                # swRuledSurfaceType_e: 1 tangent to surface, 2 normal to surface. On a planar surface edge the
+                # normal type returned a feature that was not kept in the tree, so the other type is tried next.
+                order = [2, 1] if str(side).lower() == "normal" else [1, 2]
+
+                def build():
+                    for typ in order:
+                        f = fm.InsertRuledSurfaceFromEdge2(typ, d, False, bool(reverse), False, 0.0, False, 0.0, 0.0, 0.0,
+                                                           False)
+                        if f is not None and self._feature_by_name(doc, str(get_attr_or_call(f, "Name"))) is not None:
+                            extra["ruled_type"] = "normal" if typ == 2 else "tangent"
+                            return f
+                        sel_refs(edges, 4, "edges")
+                    return None
             elif kind == "knit":
                 # Knit takes surface BODIES with mark 1 (API example), not faces: pick the faces, then select
                 # their bodies by name.

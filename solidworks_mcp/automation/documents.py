@@ -656,6 +656,34 @@ class DocumentOperations:
             logger.error(f"Open document error: {e}\n{traceback.format_exc()}")
             return self._result(False, f"Error: {e}", SwErrors.swFileLoadError)
     
+    def _publish_3d_pdf(self, doc, filepath: str) -> Dict:
+        """3D PDF of a part/assembly (SOLIDWORKS MBD: IModelDocExtension.PublishTo3DPDF). Requested in the
+        30 Nov add-in report (MBD / 3D PMI export)."""
+        from ..core import get_fs_policy
+        ok, canon, msg = get_fs_policy().validate_path(filepath, must_exist=False)
+        if not ok:
+            return self._result(False, f"Filesystem security violation: {msg}", SwErrors.swFileSaveError)
+        os.makedirs(os.path.dirname(canon), exist_ok=True)
+        data = get_attr_or_call(doc.Extension, "GetMBD3DPdfData")
+        if data is None:
+            return self._result(False, "3D PDF needs SOLIDWORKS MBD (GetMBD3DPdfData returned nothing).",
+                                SwErrors.swFeatureNotSupported if hasattr(SwErrors, "swFeatureNotSupported")
+                                else SwErrors.swFeatureError)
+        data.FilePath = canon
+        try:
+            data.ViewPdfAfterSaving = False
+        except Exception:
+            pass
+        status = doc.Extension.PublishTo3DPDF(data)
+        size = os.path.getsize(canon) if os.path.exists(canon) else 0
+        if not size:
+            why = {1: "invalid path", 2: "no 3D PDF theme (SOLIDWORKS MBD themes are not installed)", 3: "unknown error",
+                   4: "no SOLIDWORKS MBD licence", 5: "nothing to publish", 6: "STEP 242 edition error"}.get(int(status or 0), "")
+            return self._result(False, f"3D PDF not written (swPublishTo3DPDFError {status}: {why}). A 3D PDF needs "
+                                       "SOLIDWORKS MBD.", SwErrors.swFeatureError, {"status": status})
+        return self._result(True, f"3D PDF saved: {canon} ({size:,} bytes)", SwErrors.swSuccess,
+                            {"path": canon, "bytes": size})
+
     def _export_neutral(self, doc, filepath: str) -> Dict:
         """
         Export a copy of the active part/assembly to a neutral format chosen by extension
@@ -797,6 +825,8 @@ class DocumentOperations:
                 }.get(dtype, set())
                 if ext in export_exts:
                     return self._export_neutral(doc, filepath)
+                if dtype in ("Part", "Assembly") and ext == ".pdf":
+                    return self._publish_3d_pdf(doc, filepath)
                 if dtype == "Assembly" and ext == ".sldprt":
                     return self._save_assembly_as_part(doc, filepath)
                 if expected_ext and ext != expected_ext:

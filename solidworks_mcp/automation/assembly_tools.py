@@ -116,7 +116,7 @@ class AssemblyToolOperations:
                       count: int = 2, spacing: Optional[float] = None, count2: int = 1, spacing2: Optional[float] = None,
                       axis: Optional[Dict[str, Any]] = None, angle: float = 360.0, equal_spacing: bool = True,
                       reverse: bool = False, plane: Optional[Dict[str, Any]] = None, new_path: Optional[str] = None,
-                      all_instances: bool = False, unit: Optional[str] = None) -> Dict:
+                      all_instances: bool = False, shrinkage: Optional[float] = None, unit: Optional[str] = None) -> Dict:
         action = str(action or "").lower()
         try:
             doc, err = self._asm_doc()
@@ -206,7 +206,32 @@ class AssemblyToolOperations:
                 return self._result(True, f"Replaced {components[0]} ({os.path.basename(old)}) with "
                                           f"{os.path.basename(canon)}: now {new}", SwErrors.swSuccess,
                                     {"old_path": old, "new_path": canon, "components": new})
-            return self._result(False, "action must be linear_pattern, circular_pattern, mirror or replace",
+            if action == "cavity":
+                # IAssemblyDoc.InsertCavity4 in the target (mold block) edited in context; the tool components
+                # (the design parts) are subtracted, scaled up by `shrinkage` %.
+                if len(comps) < 2:
+                    return self._result(False, "cavity needs components: the mold block first, then the part(s) to "
+                                               "subtract", SwErrors.swInvalidParameter)
+                target, tools = comps[0], comps[1:]
+                doc.ClearSelection2(True)
+                target.Select4(False, win32com.client.VARIANT(pythoncom.VT_DISPATCH, None), False)
+                info = win32com.client.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+                doc.EditPart2(True, False, info)
+                try:
+                    doc.ClearSelection2(True)
+                    for i, c in enumerate(tools):
+                        c.Select4(i > 0, win32com.client.VARIANT(pythoncom.VT_DISPATCH, None), False)
+                    s_pct = float(shrinkage or 0.0)
+                    f = doc.InsertCavity4(s_pct, s_pct, s_pct, True, 1, -1)  # ScaleType 1 = about part centroid
+                finally:
+                    get_attr_or_call(doc, "EditAssembly")
+                    get_attr_or_call(doc, "EditRebuild3")
+                if not f:
+                    return self._result(False, "Cavity was not created (the parts must overlap the block).",
+                                        SwErrors.swFeatureError)
+                return self._result(True, f"Cavity in {components[0]} from {components[1:]} (shrinkage {shrinkage or 0} %)",
+                                    SwErrors.swSuccess, {"feature_name": str(get_attr_or_call(f, "Name"))})
+            return self._result(False, "action must be linear_pattern, circular_pattern, mirror, replace or cavity",
                                 SwErrors.swInvalidParameter)
         except LookupError as e:
             return self._result(False, str(e), SwErrors.swSelectionError)
@@ -230,7 +255,7 @@ class AssemblyToolOperations:
             m = lambda v: self._units.to_meters(float(v), unit)  # noqa: E731
             md = doc.CreateMateData(_MATE[t])
             if md is None:
-                return self._result(False, f"CreateMateData({t}) returned nothing", SwErrors.swGeneralError)
+                return self._result(False, f"CreateMateData({t}) returned nothing", SwErrors.swFeatureError)
             ents = self._picked(doc, entities, unit) if entities and t != "rack_pinion" else []
             if t == "symmetric":
                 if len(ents) != 2 or not plane:

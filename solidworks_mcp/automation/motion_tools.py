@@ -17,7 +17,8 @@ from ..core.com_compat import get_attr_or_call, invoke_method
 
 logger = logging.getLogger(__name__)
 
-MOTION_ACTIONS = ("create", "list", "add_motor", "rotate_model", "explode", "calculate", "frames")
+MOTION_ACTIONS = ("create", "list", "add_motor", "add_spring", "mate_keyframe", "rotate_model", "explode", "calculate",
+                  "frames")
 _STUDY_TYPE = {"animation": 1, "basic_motion": 2, "motion_analysis": 4}
 _FM_LINEAR_MOTOR, _FM_ROTARY_MOTOR = 77, 78   # swFeatureNameID_e swFmAEMLinearMotor / swFmAEMRotationalMotor
 
@@ -55,7 +56,7 @@ class MotionToolOperations:
                      duration: Optional[float] = None, motor: str = "rotary", location: Optional[Dict[str, Any]] = None,
                      direction: Optional[Dict[str, Any]] = None, relative_to: Optional[str] = None,
                      speed: Optional[float] = None, axis: str = "y", revolutions: int = 1,
-                     frame_count: int = 24, filepath: Optional[str] = None,
+                     frame_count: int = 24, filepath: Optional[str] = None, time: Optional[float] = None,
                      unit: Optional[str] = None) -> Dict:
         action = str(action or "").lower()
         if action not in MOTION_ACTIONS:
@@ -81,7 +82,7 @@ class MotionToolOperations:
             if action == "create":
                 st = get_attr_or_call(mgr, "CreateMotionStudy")
                 if st is None:
-                    return self._result(False, "could not create a motion study", SwErrors.swGeneralError)
+                    return self._result(False, "could not create a motion study", SwErrors.swFeatureError)
                 if name:
                     try:
                         st.Name = str(name)
@@ -113,7 +114,7 @@ class MotionToolOperations:
                 rotary = str(motor).lower() != "linear"
                 md = st.CreateDefinition(_FM_ROTARY_MOTOR if rotary else _FM_LINEAR_MOTOR)
                 if md is None:
-                    return self._result(False, "could not create the motor definition", SwErrors.swGeneralError)
+                    return self._result(False, "could not create the motor definition", SwErrors.swFeatureError)
                 loc = self._picked(doc, [location], unit)[0]
                 from .assembly_tools import set_prop
                 set_prop(md, "Location", loc)
@@ -132,6 +133,40 @@ class MotionToolOperations:
                 return self._result(True, f"{'Rotary' if rotary else 'Linear'} motor {speed} {'rpm' if rotary else 'mm/s'} "
                                           f"added to '{sname}': {get_attr_or_call(f, 'Name')}", SwErrors.swSuccess,
                                     {"study": sname, "motor": str(get_attr_or_call(f, "Name"))})
+            if action == "add_spring":
+                if not location or not direction or speed is None:
+                    return self._result(False, "add_spring needs location and direction (the two faces/edges it joins) "
+                                               "and speed = spring constant (N/mm)", SwErrors.swInvalidParameter)
+                md = st.CreateDefinition(79)  # swFmAEMLinearSpring
+                if md is None:
+                    return self._result(False, "could not create the spring definition (basic motion or motion "
+                                               "analysis study needed)", SwErrors.swFeatureError)
+                from .assembly_tools import set_prop
+                set_prop(md, "LoadReferences", self._picked(doc, [location, direction], unit))
+                set_prop(md, "SpringConstant", float(speed) * 1000.0)  # N/mm -> N/m
+                if time is not None:
+                    set_prop(md, "FreeLength", self._units.to_meters(float(time), unit))
+                f = st.CreateFeature(md)
+                if f is None:
+                    return self._result(False, "SolidWorks did not create the spring", SwErrors.swFeatureError)
+                return self._result(True, f"Spring {speed} N/mm added to '{sname}': {get_attr_or_call(f, 'Name')}",
+                                    SwErrors.swSuccess, {"study": sname, "spring": str(get_attr_or_call(f, "Name"))})
+            if action == "mate_keyframe":
+                # Animation keyframe: at `time`, drive the mate dimension to `speed` (mm or degrees); the
+                # animation study records the change as a key (autokey).
+                if not relative_to or time is None or speed is None:
+                    return self._result(False, "mate_keyframe needs relative_to = mate name (distance/angle mate), time "
+                                               "(s) and speed = the mate value at that time (mm or deg)",
+                                        SwErrors.swInvalidParameter)
+                st.SetTime(float(time))
+                prm = doc.Parameter(f"D1@{relative_to}")
+                if prm is None:
+                    return self._result(False, f"no dimension D1@{relative_to} (a distance or angle mate)", SwErrors.swSelectionError)
+                is_angle = "angle" in str(relative_to).lower()
+                prm.SystemValue = math.radians(float(speed)) if is_angle else self._units.to_meters(float(speed), unit)
+                get_attr_or_call(doc, "EditRebuild3")
+                return self._result(True, f"Key at {time} s: {relative_to} = {speed} {'deg' if is_angle else 'mm'}",
+                                    SwErrors.swSuccess, {"study": sname, "mate": relative_to, "time_s": time})
             if action in ("rotate_model", "explode"):
                 dur = float(duration or 5.0)
                 if action == "rotate_model":
@@ -148,7 +183,7 @@ class MotionToolOperations:
                 ok = get_attr_or_call(st, "Calculate")
                 return self._result(bool(ok), f"'{sname}' {'calculated' if ok else 'did not calculate'} "
                                               f"({float(get_attr_or_call(st, 'GetDuration') or 0)} s)",
-                                    SwErrors.swSuccess if ok else SwErrors.swGeneralError, {"study": sname})
+                                    SwErrors.swSuccess if ok else SwErrors.swFeatureError, {"study": sname})
             if action == "frames":
                 # IMotionStudy.SaveToAVI returned False for every parameter set tried, so the animation is
                 # exported as a PNG frame sequence (step the study time, capture the viewport). SOLIDWORKS
