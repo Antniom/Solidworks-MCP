@@ -329,3 +329,14 @@ def test_evaluate_and_assembly_tool_schemas():
     assert v("advanced_mate", {"type": "width", "width": [{"face": [0, 5, 50]}, {"face": [200, 5, 50]}],
                                "tab": [{"face": [94, 25, 50]}, {"face": [106, 25, 50]}]}) is None
     assert v("advanced_mate", {"type": "cam"}) is not None  # left out: it crashed SolidWorks
+
+
+def test_drawing_fea_motion_tool_schemas():
+    v = server._validate_tool_arguments
+    assert v("drawing_annotate", {"action": "hole_table", "edge": [0, 0, 10], "points": [[50, 15, 10]], "x": 20, "y": 280}) is None
+    assert v("drawing_annotate", {"action": "gtol", "symbol": "position", "tolerance": "0.1", "datums": ["A"], "x": 60, "y": 200}) is None
+    assert v("fea_setup", {"action": "gravity", "direction": [0, -1, 0]}) is None
+    assert v("fea_setup", {"action": "frequencies", "study_name": "F1"}) is None
+    assert v("motion_study", {"action": "add_motor", "location": {"face": [55, 25, 50]}, "speed": 60}) is None
+    assert v("motion_study", {"action": "results"}) is not None
+    assert v("capture_viewport", {"section_plane": "Right", "section_offset": 25}) is None

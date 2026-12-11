@@ -1131,6 +1131,101 @@ def _build_tools() -> List[Tool]:
                 "reverse": {"type": "boolean", "default": False}, "unit": {"type": "string", "enum": ["mm", "inch", "m", "cm"]}},
                 "required": ["type"], "additionalProperties": False}),
         Tool(
+            name="drawing_annotate",
+            description=(
+                "Drawing views and annotations on the active drawing. Positions x, y are sheet mm (origin lower-left). "
+                "center / edge / points take sheet [x, y] or MODEL [x, y, z] (converted through `view`).\n"
+                "- detail_view: center, radius (model size), x, y, label, scale [num, den].\n"
+                "- auxiliary_view: edge = a point on a slanted edge, x, y, label.\n"
+                "- broken_out_section: points = closed outline (>= 3), depth.\n"
+                "- balloons: auto-balloon the view (assembly views with a BOM).\n"
+                "- center_marks: all holes/arcs in the view. centerlines: points on two parallel edges.\n"
+                "- note: text, x, y. gtol: symbol (position, flatness, perpendicularity, ...), tolerance "
+                "('0.05' or '<MOD-DIAM>0.1<MOD-MMC>'), datums, x, y, optional edge to attach.\n"
+                "- datum: edge, label, x, y. surface_finish: roughness ('Ra 1.6'), x, y, optional edge.\n"
+                "- sheet_scale: scale [num, den].\n"
+                "- hole_table: edge = the datum origin vertex, points = a point on the face the holes go through, x, y.\n"
+                "- cut_list_table (weldment views), revision_table: x, y; optional template."),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "action": {"type": "string", "enum": ["detail_view", "auxiliary_view", "broken_out_section", "balloons",
+                                                          "center_marks", "centerlines", "note", "gtol", "datum",
+                                                          "surface_finish", "sheet_scale", "hole_table", "cut_list_table",
+                                                          "revision_table"]},
+                    "view": {"type": "string", "description": "Drawing view name (default: the first view)"},
+                    "x": {"type": "number"}, "y": {"type": "number"},
+                    "center": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 3},
+                    "edge": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 3},
+                    "points": {"type": "array", "items": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 3}},
+                    "radius": {"type": "number", "exclusiveMinimum": 0},
+                    "scale": {"type": "array", "items": {"type": "number", "exclusiveMinimum": 0}, "minItems": 2, "maxItems": 2},
+                    "label": {"type": "string"}, "text": {"type": "string"},
+                    "depth": {"type": "number", "exclusiveMinimum": 0},
+                    "symbol": {"type": "string", "default": "position"}, "tolerance": {"type": "string"},
+                    "datums": {"type": "array", "items": {"type": "string"}, "maxItems": 3},
+                    "roughness": {"type": "string"}, "template": {"type": "string"},
+                    "unit": {"type": "string", "enum": ["mm", "inch", "m", "cm"]}
+                },
+                "required": ["action"],
+                "additionalProperties": False
+            }
+        ),
+        Tool(
+            name="fea_setup",
+            description=("More Simulation setup and results for the active (or named) study: 'gravity' (direction "
+                         "[x, y, z] world, value m/s^2, default 9.81 along -Y); 'torque' (faces, axis = an axis or the "
+                         "cylindrical face, value N*m); 'centrifugal' (axis, rpm); 'global_contact' (contact_type bonded / "
+                         "no_penetration / free); 'contact_set' between faces and targets (bonded / no_penetration / "
+                         "shrink_fit / free); results: 'frequencies' (natural frequencies of a run frequency study, Hz "
+                         "and rad/s per mode) and 'buckling_factors' (load factors of a run buckling study; < 1 buckles)."),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "action": {"type": "string", "enum": ["gravity", "torque", "centrifugal", "global_contact", "contact_set",
+                                                          "frequencies", "buckling_factors"]},
+                    "direction": _PT3, "value": {"type": "number"},
+                    "faces": {"type": "array", "items": _MODEL_REF, "minItems": 1, "description": _MODEL_REF_HINT},
+                    "targets": {"type": "array", "items": _MODEL_REF, "minItems": 1},
+                    "axis": _MODEL_REF,
+                    "contact_type": {"type": "string", "enum": ["bonded", "no_penetration", "free", "shrink_fit"], "default": "bonded"},
+                    "rpm": {"type": "number"}, "study_name": {"type": "string"},
+                    "unit": {"type": "string", "enum": ["mm", "inch", "m", "cm"]}
+                },
+                "required": ["action"],
+                "additionalProperties": False
+            }
+        ),
+        Tool(
+            name="motion_study",
+            description=("Motion studies in the active assembly: 'create' (name, study_type animation / basic_motion / "
+                         "motion_analysis - the last needs load_addin motion -, duration s); 'add_motor' (motor rotary / "
+                         "linear, location = a cylindrical face or circular edge (rotary) or a face/edge (linear), "
+                         "speed rpm or mm/s, optional direction and relative_to component); 'rotate_model' (axis x/y/z, "
+                         "revolutions, duration) and 'explode' (needs an exploded view) animations; 'calculate'; "
+                         "'frames' saves frame_count PNG frames of the study to the folder filepath; 'list'. SOLIDWORKS "
+                         "Visualize imports the motion study from the saved assembly."),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "action": {"type": "string", "enum": ["create", "list", "add_motor", "rotate_model", "explode", "calculate", "frames"]},
+                    "name": {"type": "string"},
+                    "study_type": {"type": "string", "enum": ["animation", "basic_motion", "motion_analysis"], "default": "animation"},
+                    "duration": {"type": "number", "exclusiveMinimum": 0},
+                    "motor": {"type": "string", "enum": ["rotary", "linear"], "default": "rotary"},
+                    "location": _MODEL_REF, "direction": _MODEL_REF, "relative_to": {"type": "string"},
+                    "speed": {"type": "number"},
+                    "axis": {"type": "string", "enum": ["x", "y", "z"], "default": "y"},
+                    "revolutions": {"type": "integer", "minimum": 1, "default": 1},
+                    "frame_count": {"type": "integer", "minimum": 2, "maximum": 600, "default": 24},
+                    "filepath": {"type": "string"},
+                    "unit": {"type": "string", "enum": ["mm", "inch", "m", "cm"]}
+                },
+                "required": ["action"],
+                "additionalProperties": False
+            }
+        ),
+        Tool(
             name="create_reference_plane",
             description=("Create a reference plane. mode 'offset': parallel to a plane/planar face at distance (flip for "
                          "the other side); 'angle': through an edge/axis (2nd reference) at angle degrees to a plane/face "
@@ -1363,7 +1458,10 @@ def _build_tools() -> List[Tool]:
                         "enum": ["shaded_with_edges", "realistic", "shaded", "wireframe", "hidden_lines_removed"],
                         "default": "shaded_with_edges",
                         "description": "showcase: viewport rendering style"
-                    }
+                    },
+                    "section_plane": {"type": "string", "description": "view/showcase: cut the model with a section view on this plane (Front/Top/Right or a reference plane name) for the picture; removed afterwards"},
+                    "section_offset": {"type": "number", "default": 0, "description": "section_plane: offset (mm) along the plane normal"},
+                    "section_reverse": {"type": "boolean", "default": False, "description": "section_plane: keep the other side"}
                 },
                 "required": []
             }

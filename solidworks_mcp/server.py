@@ -1134,6 +1134,14 @@ _TOOL_HANDLERS: Dict[str, Callable[[dict], Dict[str, Any]]] = {
                            'plane', 'new_path', ('all_instances', False), 'unit'),
     'advanced_mate': _auto('advanced_mate', 'type', 'entities', 'plane', 'width', 'tab', 'ratio', 'pitch', 'diameter',
                            'components', ('reverse', False), 'unit'),
+    'drawing_annotate': _auto('drawing_annotate', 'action', 'view', 'x', 'y', 'center', 'radius', 'points', 'scale',
+                              'label', 'text', 'depth', ('symbol', 'position'), 'tolerance', 'datums', 'roughness',
+                              'edge', 'template', 'unit'),
+    'fea_setup': _auto('fea_setup', 'action', 'direction', 'value', 'faces', 'axis', 'targets', ('contact_type', 'bonded'),
+                       'rpm', 'study_name', 'unit'),
+    'motion_study': _auto('motion_study', 'action', 'name', ('study_type', 'animation'), 'duration', ('motor', 'rotary'),
+                          'location', 'direction', 'relative_to', 'speed', ('axis', 'y'), ('revolutions', 1),
+                          ('frame_count', 24), 'filepath', 'unit'),
     'face_edit': _auto('face_edit', 'action', 'faces', 'distance', 'translate', ('patch', 'patch'), ('reverse', False), 'unit'),
     'sketch_edit': _auto('sketch_edit', 'action', 'entities', 'model_entities', 'radius', 'distance', 'distance2',
                          'angle', ('chamfer_type', 'equal_distance'), ('both_directions', False), ('chain', True),
@@ -1160,11 +1168,11 @@ _TOOL_HANDLERS: Dict[str, Callable[[dict], Dict[str, Any]]] = {
         'bodies': _auto('list_bodies'),
     }),
     'inspect_topology': _inspect_topology,
-    'capture_viewport': _route('mode', {
+    'capture_viewport': lambda a: _with_section_view(a, _route('mode', {
         'view': _auto('capture_viewport', 'filepath', ('view_name', '*Isometric')),
         'overview': _capture_views,
         'showcase': _auto('render_showcase_viewport', 'eye_mm', 'target_mm', 'up_vec', ('display_style', 'shaded_with_edges'), 'filepath'),
-    }, default='view'),
+    }, default='view')),
     'transaction': _transaction,
     'manage_parameters': _route('action', {
         'list': _auto('get_parameters'),
@@ -2291,6 +2299,45 @@ def _list_features_fixed() -> Dict:
 # ============================================================================
 # NEW: close_sketch handler
 # ============================================================================
+
+def _with_section_view(arguments: dict, run: Callable[[dict], Dict[str, Any]]) -> Dict[str, Any]:
+    """capture_viewport section_plane: a temporary section view (IModelViewManager.CreateSectionView) for the
+    picture, removed afterwards (requested: 3D section / cutaway captures of assemblies)."""
+    plane = arguments.get("section_plane")
+    if not plane:
+        return run(arguments)
+    a = {k: v for k, v in arguments.items() if not k.startswith("section_")}
+    doc, err = sw_automation.get_active_doc()
+    if err:
+        return err
+    from .automation.assembly_tools import set_prop
+    try:
+        sel = sw_automation.select_entity(target_type="plane", name=str(plane))
+        if not sel.get("success"):
+            return sw_automation._result(False, f"section_plane '{plane}' not found: {sel.get('message')}",
+                                         SwErrors.swSelectionError)
+        ent = doc.SelectionManager.GetSelectedObject6(1, -1)
+        doc.ClearSelection2(True)
+        mvm = doc.ModelViewManager
+        sd = get_attr_or_call(mvm, "CreateSectionViewData")
+        set_prop(sd, "FirstPlane", ent)
+        set_prop(sd, "FirstOffset", sw_automation._units.to_meters(float(arguments.get("section_offset") or 0.0), "mm"))
+        set_prop(sd, "FirstReverseDirection", bool(arguments.get("section_reverse", False)))
+        if not mvm.CreateSectionView(sd):
+            return sw_automation._result(False, "The section view could not be created on that plane.", SwErrors.swGeneralError)
+    except Exception as e:
+        return sw_automation._result(False, f"section view error: {e}", SwErrors.swGeneralError)
+    try:
+        res = run(a)
+    finally:
+        try:
+            get_attr_or_call(doc.ModelViewManager, "RemoveSectionView")
+        except Exception:
+            pass
+    if isinstance(res, dict) and res.get("success"):
+        res["message"] = f"{res.get('message', '')} [section on {plane}, offset {arguments.get('section_offset') or 0} mm]"
+    return res
+
 
 def _close_sketch_handler() -> Dict:
     """

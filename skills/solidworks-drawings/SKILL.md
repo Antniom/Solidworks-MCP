@@ -70,3 +70,10 @@ insert_bom_table {"x": 380.0, "y": 280.0, "bom_type": "parts_only", "anchor_type
 export_drawing {"filepath": "C:/Projects/Gearbox_Assembly_Drawing.pdf"}
 export_drawing {"filepath": "C:/Projects/Gearbox_Assembly_Drawing.dxf"}
 ```
+
+## Views and annotations
+`drawing_annotate` adds detail views (center, radius, x, y, label, scale), auxiliary views (edge on a slanted
+edge), broken-out sections (outline points, depth), auto balloons (after insert_bom_table), center marks,
+centerlines (two edges), notes, GD&T frames (symbol, tolerance, datums), datum tags, surface finish, sheet
+scale, hole tables (datum vertex + the face the holes go through), cut-list and revision tables. Positions
+are sheet mm; center/edge/points may also be MODEL points [x, y, z], converted through the view.

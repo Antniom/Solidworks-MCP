@@ -90,3 +90,13 @@ add_mate {"mate_type": "concentric", "use_selection": true, "align": 0}
    overrides.
 
 Mate names come from `inspect_assembly_kinematics` or `get_feature_tree`.
+
+## More assembly tools
+- `assembly_edit`: `linear_pattern` (components, direction edge/face, count, spacing), `circular_pattern`
+  (axis, count, angle), `mirror` (components, plane), `replace` (one component -> new_path).
+- `advanced_mate`: symmetric, width, slot, screw, hinge, rack_pinion, linear_coupler, profile_center, lock,
+  path, universal_joint (cam mates are not offered: they crashed SolidWorks through the API).
+- `evaluate {"action": "clearance"}` gives the minimum gap per component pair.
+- `motion_study`: create (animation / basic_motion / motion_analysis), add_motor (rotary rpm or linear
+  mm/s on a face), rotate_model / explode animations, calculate, frames (PNG sequence).
+- `capture_viewport` `section_plane` / `section_offset` captures a cut-away view.

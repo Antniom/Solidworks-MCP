@@ -81,3 +81,8 @@ show_fea_results {"yield_strength_mpa": 351.6}
 
 Hand check for this beam: I = 20⁴/12 ≈ 13 333 mm⁴, E ≈ 200 000 MPa, so δ ≈ 500·200³ / (3·200 000·13 333)
 ≈ 0.5 mm, and σ = M·c / I ≈ 500·200·10 / 13 333 ≈ 75 MPa.
+
+## More loads and results
+`fea_setup`: gravity (direction, value), torque (faces, axis, N*m), centrifugal (axis, rpm), global_contact
+(bonded / no_penetration / free), contact_set (faces, targets); results of run studies: `frequencies`
+(Hz per mode) and `buckling_factors` (< 1 buckles).

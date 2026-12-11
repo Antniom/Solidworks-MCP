@@ -31,6 +31,9 @@ from .surfaces import SurfaceOperations
 from .fabrication import FabricationOperations
 from .evaluate import EvaluateOperations
 from .assembly_tools import AssemblyToolOperations
+from .drawing_tools import DrawingToolOperations
+from .fea_extras import FeaExtraOperations
+from .motion_tools import MotionToolOperations
 
 
 class SolidWorksAutomation(_BaseAutomation, DocumentOperations,
@@ -41,7 +44,9 @@ class SolidWorksAutomation(_BaseAutomation, DocumentOperations,
                            SketchConstraintOperations, ReferenceGeometryOperations,
                            BodyOperations, SketchToolOperations, Feature3DOperations,
                            SurfaceOperations, FabricationOperations,
-                           EvaluateOperations, AssemblyToolOperations):
+                           EvaluateOperations, AssemblyToolOperations,
+                           DrawingToolOperations, FeaExtraOperations,
+                           MotionToolOperations):
     """
     Complete SolidWorks automation class
     
