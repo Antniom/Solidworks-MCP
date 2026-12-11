@@ -312,6 +312,8 @@ def _runner_status() -> Dict[str, Any]:
 
 
 def _create_sketch(arguments: dict) -> Dict[str, Any]:
+    if str(arguments.get("plane") or "").lower() == "3d" and not arguments.get("plane_name"):
+        return sw_automation.create_3d_sketch()
     point = arguments.get("face_point")
     if point is not None:
         res = sw_automation.create_sketch_on_face(x=point[0], y=point[1], z=point[2], unit=arguments.get("unit"))
@@ -407,7 +409,50 @@ _SHAPE_ARGS: Dict[str, Tuple[List[List[str]], set]] = {
     "polygon": ([["radius"]], {"x", "y", "center", "radius", "sides", "flats", "rotation"}),
     "profile": ([["points"], ["world_points"]], {"points", "world_points"}),
     "text": ([["text"]], {"text", "x", "y", "height", "font_name", "bold", "italic", "angle", "centered"}),
+    "slot": ([["width", "start", "end"], ["width", "x1", "y1", "x2", "y2"]],
+             {"width", "start", "end", "x1", "y1", "x2", "y2", "center", "x", "y", "length_type", "direction"}),
+    "ellipse": ([["radius", "minor_radius"]], {"x", "y", "center", "radius", "minor_radius", "rotation"}),
+    "spline": ([["points"], ["world_points"]], {"points", "world_points", "closed"}),
+    "point": ([["x", "y"], ["center"]], {"x", "y", "center"}),
 }
+
+
+def _pt_arg(a: dict, world_key: str, xk: str, yk: str):
+    """A point argument as passed to sketch_tools: the world point, or [x, y] sketch-local, or None."""
+    if a.get(world_key) is not None:
+        return list(a[world_key])
+    if a.get(xk) is not None and a.get(yk) is not None:
+        return [a[xk], a[yk]]
+    return None
+
+
+def _sketch_draw_extra(shape: str, a: dict) -> Dict[str, Any]:
+    u = a.get("unit")
+    if shape == "slot":
+        return sw_automation.draw_slot(start=_pt_arg(a, "start", "x1", "y1"), end=_pt_arg(a, "end", "x2", "y2"),
+                                       width=a.get("width"), center=_pt_arg(a, "center", "x", "y"),
+                                       length_type=a.get("length_type", "center"), direction=a.get("direction", "ccw"),
+                                       unit=u)
+    if shape == "ellipse":
+        return sw_automation.draw_ellipse(center=_pt_arg(a, "center", "x", "y") or [0, 0], major_radius=a.get("radius"),
+                                          minor_radius=a.get("minor_radius"), angle=a.get("rotation", 0.0), unit=u)
+    if shape == "spline":
+        if a.get("points") and a.get("world_points"):
+            return sw_automation._result(False, "give 'points' or 'world_points', not both", SwErrors.swInvalidInput)
+        return sw_automation.draw_spline(points=a.get("world_points") or a.get("points"), closed=a.get("closed", False),
+                                         unit=u)
+    return sw_automation.draw_sketch_point(point=_pt_arg(a, "center", "x", "y"), unit=u)
+
+
+def _active_sketch_is_3d() -> bool:
+    try:
+        doc, err = sw_automation.get_active_doc()
+        if err:
+            return False
+        sk = doc.SketchManager.ActiveSketch
+        return sk is not None and sw_automation._sketch_is_3d(sk)
+    except Exception:
+        return False
 
 
 def _sketch_draw(arguments: dict) -> Dict[str, Any]:
@@ -427,6 +472,15 @@ def _sketch_draw(arguments: dict) -> Dict[str, Any]:
             False, f"sketch_draw shape '{shape}' does not use {', '.join(stray)} (it takes: {', '.join(sorted(takes))}).",
             SwErrors.swInvalidInput)
     a = dict(arguments)
+    if shape in ("slot", "ellipse", "spline", "point"):
+        return _sketch_draw_extra(shape, a)
+    if _active_sketch_is_3d():
+        if shape == "line" and a.get("start") is not None and a.get("end") is not None:
+            return sw_automation.draw_line_3d(start=a["start"], end=a["end"], construction=a.get("construction", False),
+                                              unit=a.get("unit"))
+        return sw_automation._result(False, "The active sketch is a 3D sketch: use line (start, end), spline "
+                                            "(world_points) or point (center) with world coordinates.",
+                                     SwErrors.swInvalidInput)
     if shape in ("arc", "polygon"):  # their builders call the centre cx/cy
         a["cx"], a["cy"] = a.pop("x", 0) or 0, a.pop("y", 0) or 0
     if shape == "text":
@@ -1050,6 +1104,11 @@ _TOOL_HANDLERS: Dict[str, Callable[[dict], Dict[str, Any]]] = {
         'drawing': _auto('create_new_drawing', 'paper_size'),
     }, default='part'),
     'create_sketch': _create_sketch,
+    'sketch_edit': _auto('sketch_edit', 'action', 'entities', 'model_entities', 'radius', 'distance', 'distance2',
+                         'angle', ('chamfer_type', 'equal_distance'), ('both_directions', False), ('chain', True),
+                         ('cap_ends', False), ('construction', False), ('reverse', False), ('inner_loops', True),
+                         'mirror_line', ('count', 2), 'spacing', ('count2', 1), 'spacing2', ('direction_angle', 0.0),
+                         ('direction2_angle', 90.0), 'center', ('total_angle', 360.0), 'unit'),
     'get_feature_tree': _route('detail', {
         'list': lambda a: _list_features_fixed(),
         'parametric': lambda a: _dedupe_feature_tree(_sdk("getFeatureTreeJson", "Failed to build feature tree JSON",

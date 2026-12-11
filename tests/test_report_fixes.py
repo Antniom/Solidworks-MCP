@@ -266,3 +266,20 @@ def test_assembly_open_gets_a_longer_timeout():
 def test_new_tool_schemas_accept_scale_body():
     assert server._validate_tool_arguments("scale_body", {"scale": 1.015}) is None
     assert server._validate_tool_arguments("scale_body", {"scale": 0}) is not None
+
+
+def test_sketch_tool_schemas():
+    v = server._validate_tool_arguments
+    assert v("sketch_draw", {"shape": "slot", "start": [0, 0, 0], "end": [40, 0, 0], "width": 10}) is None
+    assert v("sketch_draw", {"shape": "ellipse", "radius": 15, "minor_radius": 8}) is None
+    assert v("sketch_draw", {"shape": "spline", "world_points": [[0, 0, 0], [1, 2, 0]], "closed": False}) is None
+    assert v("sketch_edit", {"action": "fillet", "entities": [{"point": [0, 0]}], "radius": 5}) is None
+    assert v("sketch_edit", {"action": "bogus"}) is not None
+    assert v("create_sketch", {"plane": "3d"}) is None
+
+
+def test_sketch_draw_shape_argument_rules():
+    r = server._sketch_draw({"shape": "slot", "start": [0, 0, 0], "end": [1, 0, 0]})
+    assert not r["success"] and "width" in r["message"]
+    r = server._sketch_draw({"shape": "ellipse", "radius": 5, "minor_radius": 2, "sides": 6})
+    assert not r["success"] and "sides" in r["message"]

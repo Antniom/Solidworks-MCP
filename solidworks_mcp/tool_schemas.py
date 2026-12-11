@@ -331,9 +331,10 @@ def _build_tools() -> List[Tool]:
                     },
                     "plane": {
                         "type": "string",
-                        "enum": ["Front", "Top", "Right", "XY", "XZ", "YZ"],
+                        "enum": ["Front", "Top", "Right", "XY", "XZ", "YZ", "3d"],
                         "default": "Front",
-                        "description": "Plane to sketch on (Front/XY, Top/XZ, Right/YZ)"
+                        "description": ("Plane to sketch on (Front/XY, Top/XZ, Right/YZ), or '3d' for a 3D sketch "
+                                        "(draw line/spline/point with world points)")
                     },
                     "plane_name": {
                         "type": "string",
@@ -372,6 +373,14 @@ def _build_tools() -> List[Tool]:
                 "sides, rotation, centre x, y or center.\n"
                 "- profile: closed straight-edged loop, points [[x, y], ...] (sketch) or world_points [[x, y, z], ...].\n"
                 "- text: text, x, y, height, font_name, bold, italic, angle, centered.\n"
+                "- slot: width; start, end (world) or x1, y1, x2, y2 (sketch) = the two arc centres (length_type "
+                "'overall' = the ends of the slot instead); with center (world) or x, y it is an arc slot around that "
+                "centre from start to end (direction ccw/cw).\n"
+                "- ellipse: radius (semi-major), minor_radius, rotation (degrees of the major axis), centre x, y or center.\n"
+                "- spline: points [[x, y], ...] or world_points (at least 2), closed=true for a closed spline.\n"
+                "- point: x, y or center (a sketch point, e.g. for hole positions).\n"
+                "In a 3D sketch (create_sketch plane '3d') use line start/end, spline world_points and point center: "
+                "all world coordinates.\n"
                 "Sketch-local x/y follow the sketch axes, which differ from world axes on most planes; world points "
                 "([x, y, z], on the sketch plane within 0.01 mm) avoid sign mistakes. Each result reports where the "
                 "entity landed in world coordinates."
@@ -380,7 +389,13 @@ def _build_tools() -> List[Tool]:
                 "type": "object",
                 "properties": {
                     # Per-shape meaning is in the tool description; property texts stay minimal.
-                    "shape": {"type": "string", "enum": ["line", "circle", "rectangle", "arc", "polygon", "profile", "text"]},
+                    "shape": {"type": "string", "enum": ["line", "circle", "rectangle", "arc", "polygon", "profile", "text",
+                                                         "slot", "ellipse", "spline", "point"]},
+                    "width": {"type": "number", "exclusiveMinimum": 0, "description": "slot width"},
+                    "length_type": {"type": "string", "enum": ["center", "overall"], "default": "center"},
+                    "direction": {"type": "string", "enum": ["ccw", "cw"], "default": "ccw"},
+                    "minor_radius": {"type": "number", "exclusiveMinimum": 0},
+                    "closed": {"type": "boolean", "default": False},
                     "x": {"type": "number"}, "y": {"type": "number"}, "center": _PT3,
                     "x1": {"type": "number"}, "y1": {"type": "number"}, "x2": {"type": "number"}, "y2": {"type": "number"},
                     "start": _PT3, "mid": _PT3, "end": _PT3, "corner1": _PT3, "corner2": _PT3,
@@ -391,8 +406,8 @@ def _build_tools() -> List[Tool]:
                     "flats": {"type": "boolean", "default": False},
                     "rotation": {"type": "number", "default": 0.0,
                                  "description": "degrees from sketch +X to the first corner (flats: first flat's normal)"},
-                    "points": {"type": "array", "minItems": 3, "items": {**_PT2}},
-                    "world_points": {"type": "array", "minItems": 3, "items": {**_PT3}},
+                    "points": {"type": "array", "minItems": 2, "items": {**_PT2}},
+                    "world_points": {"type": "array", "minItems": 2, "items": {**_PT3}},
                     "construction": {"type": "boolean", "default": False},
                     "text": {"type": "string"},
                     "height": {"type": "number", "default": 12},
@@ -800,6 +815,61 @@ def _build_tools() -> List[Tool]:
                     "unit": {"type": "string", "enum": ["mm", "inch", "m", "cm"]}
                 },
                 "required": ["action"]
+            }
+        ),
+        Tool(
+            name="sketch_edit",
+            description=(
+                "Edit the sketch being edited. Sketch entities are picked by position as in sketch_constrain: "
+                "{\"point\": [x, y]} (an end point/corner) or {\"segment\": [x, y]} (the line/arc through that spot); "
+                "[x, y, z] world points work too.\n"
+                "- fillet: entities = corner points, radius.\n"
+                "- chamfer: entities = corner points, distance; chamfer_type equal_distance | distance_distance "
+                "(distance2) | distance_angle (angle).\n"
+                "- offset: entities = segments (chain=true takes the connected loop), distance; reverse=true for the "
+                "other side, both_directions, cap_ends, construction (keep the originals as construction).\n"
+                "- convert: model_entities = model edges/faces ({\"edge\": [x, y, z]} ...) projected into the sketch "
+                "(Convert Entities); chain, inner_loops.\n"
+                "- trim: entities = segments picked ON the piece to remove (trims to the nearest intersections).\n"
+                "- extend: entities = segments picked near the end to extend to the next entity.\n"
+                "- mirror: entities + mirror_line (a line segment; construction centreline is typical).\n"
+                "- linear_pattern: entities, count, spacing, direction_angle (deg from sketch +X); optional count2, "
+                "spacing2, direction2_angle.\n"
+                "- circular_pattern: entities, center, count, total_angle (deg, default 360).\n"
+                "Results list every created entity in world mm and the sketch_status."
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "action": {"type": "string", "enum": ["fillet", "chamfer", "offset", "convert", "trim", "extend",
+                                                          "mirror", "linear_pattern", "circular_pattern"]},
+                    "entities": _SKETCH_ENTITIES,
+                    "model_entities": {"type": "array", "items": _MODEL_REF, "minItems": 1, "description": _MODEL_REF_HINT},
+                    "radius": {"type": "number", "exclusiveMinimum": 0},
+                    "distance": {"type": "number"},
+                    "distance2": {"type": "number", "exclusiveMinimum": 0},
+                    "angle": {"type": "number", "description": "chamfer angle, degrees"},
+                    "chamfer_type": {"type": "string", "enum": ["equal_distance", "distance_distance", "distance_angle"],
+                                     "default": "equal_distance"},
+                    "both_directions": {"type": "boolean", "default": False},
+                    "chain": {"type": "boolean", "default": True},
+                    "cap_ends": {"type": "boolean", "default": False},
+                    "construction": {"type": "boolean", "default": False},
+                    "reverse": {"type": "boolean", "default": False},
+                    "inner_loops": {"type": "boolean", "default": True},
+                    "mirror_line": {"type": "object", "description": "{\"segment\": [x, y]} of the mirror line"},
+                    "count": {"type": "integer", "minimum": 1, "default": 2},
+                    "spacing": {"type": "number"},
+                    "count2": {"type": "integer", "minimum": 1, "default": 1},
+                    "spacing2": {"type": "number"},
+                    "direction_angle": {"type": "number", "default": 0},
+                    "direction2_angle": {"type": "number", "default": 90},
+                    "center": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 3},
+                    "total_angle": {"type": "number", "default": 360},
+                    "unit": {"type": "string", "enum": ["mm", "inch", "m", "cm"]}
+                },
+                "required": ["action"],
+                "additionalProperties": False
             }
         ),
         Tool(

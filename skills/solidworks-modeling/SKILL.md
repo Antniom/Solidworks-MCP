@@ -80,6 +80,15 @@ wrong way, shows up here first.
 - Polygon: `radius` is the circumradius (centre to corner) by default. With `"flats": true` it is the
   inscribed radius, so a hexagon with across-flats `s` is `radius = s/2`.
 - `profile` (`"points": [[x, y], ...]`) handles straight-edged outlines only. Arcs need `"shape": "arc"`.
+- More shapes: `slot` (`width` + `start`/`end`; add `center` for an arc slot), `ellipse` (`radius`,
+  `minor_radius`, `rotation`), `spline` (`world_points`, `closed`), `point` (`center`).
+- **Editing a sketch:** `sketch_edit` with `action` = `fillet` / `chamfer` (corner `{"point": ...}`s),
+  `offset` (a `{"segment": ...}`, `distance`, `reverse` for the other side), `convert` (`model_entities`:
+  model edges/faces projected into the sketch), `trim` (pick ON the piece to remove), `extend`, `mirror`
+  (`mirror_line`), `linear_pattern`, `circular_pattern` (`center`, `count`). Each result lists the created
+  entities in world mm.
+- **3D sketch:** `create_sketch {"plane": "3d"}`, then `sketch_draw` `line` (`start`/`end`), `spline`
+  (`world_points`) and `point` (`center`) in world coordinates, e.g. a sweep path.
 - Use true circles and arcs, never chains of short lines. Faceted profiles can't be found by
   `surface_type: "cylinder"` selection, break fillets and Hole Wizard placement, and machine badly.
 - **Sketches are fully defined automatically.** When `close_sketch`, `extrude_sketch`, `cut_extrude`,
