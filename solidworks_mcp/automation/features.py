@@ -1494,6 +1494,24 @@ class FeatureOperations:
 
             # 6. Post-condition: Read back the value and verify match
             read_back_sys = float(dim.SystemValue)
+            if abs(read_back_sys - new_sys_val) > 1e-6 and abs(new_sys_val - old_sys_val) > 1e-9:
+                # The assembly solver sometimes cannot reach a mate value in one jump (a drawer limit mate
+                # driven 225 -> 450 mm stayed at 225, while 300/400/440/450 in steps all solved, Dec 2026).
+                # Walk there in up to 8 steps before giving up.
+                for k in range(1, 9):
+                    step_val = read_back_sys + (new_sys_val - read_back_sys) * k / 8.0
+                    try:
+                        _an = locals().get("act_name") or ""
+                        if config_scope_val == 1 and _an:
+                            dim.SetSystemValue3(step_val, 3, _an)
+                        elif config_scope_val == 1:
+                            dim.SetSystemValue3(step_val, 1, "")
+                        else:
+                            dim.SetSystemValue3(step_val, config_scope_val, "")
+                    except Exception:
+                        pass
+                    get_attr_or_call(doc, "EditRebuild3")
+                read_back_sys = float(dim.SystemValue)
             if abs(read_back_sys - new_sys_val) > 1e-6:
                 dim.SetSystemValue3(old_sys_val, config_scope_val, "")
                 get_attr_or_call(doc, "EditRebuild3")
