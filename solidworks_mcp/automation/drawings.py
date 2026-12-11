@@ -107,7 +107,8 @@ class DrawingOperations:
             if HAS_PYWIN32:
                 errors = win32com.client.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
                 warnings = win32com.client.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
-                self._sw_app.OpenDoc6(target_model_path, int(doc_type), 1, "", errors, warnings)
+                from ..core.com_compat import open_doc6
+                open_doc6(self._sw_app, target_model_path, int(doc_type), 1)
                 self._sw_app.ActivateDoc3(drw_doc.GetTitle, False, 2, errors)
 
             # Record pre-mutation view count

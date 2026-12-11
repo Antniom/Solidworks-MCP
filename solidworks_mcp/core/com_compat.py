@@ -135,6 +135,79 @@ def byref_int(initial: int = 0) -> Any:
     return win32com.client.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, int(initial))
 
 
+def com_out(res: Any, *byrefs: Any) -> tuple:
+    """
+    Normalise the result of a COM call that has [out] parameters.
+
+    Late binding returns only the method result and fills the ByRef VARIANTs. Early binding (a makepy
+    cache for the SolidWorks type library exists on some PCs) ignores the VARIANTs and returns a tuple
+    (result, out1, out2, ...); toolbox_part then failed with "'tuple' object has no attribute
+    'Extension'". Returns (result, [out values]) for both cases.
+    """
+    if isinstance(res, tuple):
+        vals = list(res[1:])
+        outs = [vals[i] if i < len(vals) else getattr(b, "value", b) for i, b in enumerate(byrefs)]
+        return (res[0] if res else None), outs
+    return res, [getattr(b, "value", b) for b in byrefs]
+
+
+def open_doc6(app: Any, path: str, doc_type: int, options: int = 1, config: str = "") -> tuple:
+    """ISldWorks.OpenDoc6 for both binding modes: returns (doc or None, errors, warnings)."""
+    e, w = byref_int(0), byref_int(0)
+    doc, (err, warn) = com_out(app.OpenDoc6(path, int(doc_type), int(options), config, e, w), e, w)
+    try:
+        err = int(err or 0)
+    except (TypeError, ValueError):
+        err = 0
+    try:
+        warn = int(warn or 0)
+    except (TypeError, ValueError):
+        warn = 0
+    return doc, err, warn
+
+
+# swFileLoadError_e bits returned by OpenDoc6
+FILE_LOAD_ERRORS = {
+    1: "generic error", 2: "file not found (or a referenced component file is missing)",
+    4: "ID mismatch", 64: "file is read-only (or locked)", 128: "file is opened by another user",
+    1024: "invalid file type", 2048: "file was saved in a future version",
+    8192: "file was saved in a future version", 65536: "a document with the same name is already open",
+    131072: "file is protected (Liquid Machines)", 262144: "low resources", 524288: "no display data",
+    1048576: "an add-in interrupted the load", 2097152: "file requires repair",
+    4194304: "file has critical data that needs repair", 8388608: "SolidWorks is busy",
+    16777216: "the file is offline (cloud/OneDrive online-only)",
+}
+
+
+def describe_load_errors(code: int) -> str:
+    """Readable text for a swFileLoadError_e bit mask, e.g. 'file not found (...)'."""
+    try:
+        code = int(code)
+    except (TypeError, ValueError):
+        return str(code)
+    parts = [txt for bit, txt in FILE_LOAD_ERRORS.items() if code & bit]
+    return "; ".join(parts) if parts else f"error {code}"
+
+
+def folder_write_problem(folder: str) -> Any:
+    """None if a file can be created in folder, else why not. os.access(W_OK) is no test on Windows:
+    it is False for a folder that does not exist and for folders with the read-only attribute
+    (OneDrive folders often have it), so a missing folder was reported as 'not writable'."""
+    import os
+    import tempfile as _tf
+    if not folder:
+        return None
+    if not os.path.isdir(folder):
+        return f"the folder {folder} does not exist"
+    try:
+        fd, probe = _tf.mkstemp(prefix=".mcp_write_test_", dir=folder)
+        os.close(fd)
+        os.remove(probe)
+        return None
+    except OSError as ex:
+        return f"the folder {folder} is not writable ({ex.strerror or ex})"
+
+
 def byref_bool(initial: bool = False) -> Any:
     """
     Create a ByRef VT_BOOL VARIANT for COM [out] boolean parameters.

@@ -16,7 +16,7 @@ import win32com.client
 import pythoncom
 
 from ..constants import SwErrors, SwViews
-from ..core.com_compat import get_attr_or_call
+from ..core.com_compat import get_attr_or_call, folder_write_problem
 from ..core import (
     ModelVerifier,
     VerificationReport,
@@ -294,6 +294,15 @@ class InspectionOperations:
                     SwErrors.swFileSaveError,
                 )
             filepath = canonical
+            # A missing output folder made every save method fail, and the failure was then reported
+            # as "the folder ... is not writable" (Dec 2026 report). Create it like save_document does.
+            out_dir = os.path.dirname(filepath)
+            if out_dir and not os.path.isdir(out_dir):
+                try:
+                    os.makedirs(out_dir, exist_ok=True)
+                except OSError as mk_ex:
+                    return self._result(False, f"Cannot create the folder {out_dir} for the image: {mk_ex}",
+                                        SwErrors.swFileSaveError)
 
             # Set orientation and zoom to fit, unless the caller already positioned the view
             # (view_name None / "" / "current"): the showcase camera used to be reset here (MCP-017).
@@ -479,8 +488,9 @@ class InspectionOperations:
                 if state.get("minimized") or state.get("hidden"):
                     why.append("the SolidWorks window was " + ("minimized" if state.get("minimized") else "hidden")
                                + " and could not be restored")
-                if folder and not os.access(folder, os.W_OK):
-                    why.append(f"the folder {folder} is not writable")
+                folder_issue = folder_write_problem(folder)
+                if folder_issue:
+                    why.append(folder_issue)
                 if os.path.exists(filepath):
                     why.append("a file with that name exists and could not be replaced (locked?)")
                 return self._result(

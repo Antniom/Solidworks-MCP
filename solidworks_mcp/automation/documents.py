@@ -14,7 +14,7 @@ import pythoncom
 
 from ..constants import SwErrors, SwDocumentTypes, SwFileTypes
 from ..utils import find_template
-from ..core.com_compat import byref_int, get_attr_or_call
+from ..core.com_compat import byref_int, get_attr_or_call, open_doc6, describe_load_errors, folder_write_problem
 
 logger = logging.getLogger(__name__)
 
@@ -575,6 +575,7 @@ class DocumentOperations:
                     {"name": title, "path": filepath, "imported": True, "type": dtype, "saved": False,
                      "child_name_collisions": hits})
 
+            err_val, load_warning, missing_data = 0, "", {}
             loaded_before = self._open_doc_paths() if ext == ".sldasm" else {}
             want_key = os.path.normcase(os.path.abspath(filepath))
             already_open = want_key in loaded_before
@@ -587,16 +588,23 @@ class DocumentOperations:
                 doc_type = type_map.get(ext, SwDocumentTypes.swDocPART)
                 
                 # Open document with silent flag (1 = swOpenDocOptions_Silent)
-                errors = byref_int(0)
-                warnings = byref_int(0)
-                
-                doc = self._sw_app.OpenDoc6(filepath, int(doc_type), 1, "", errors, warnings)
-                err_val = getattr(errors, "value", 0)
-                if doc is None or err_val != 0:
-                    return self._result(False, f"Failed to open (error {err_val})",
-                                      SwErrors.swFileLoadError)
+                doc, err_val, _warn_val = open_doc6(self._sw_app, filepath, int(doc_type), 1)
+                if doc is None:
+                    # "Failed to open (error 2)" told the caller nothing (Dec 2026 report).
+                    return self._result(False, f"Failed to open '{os.path.basename(filepath)}': "
+                                               f"{describe_load_errors(err_val)} (swFileLoadError_e {err_val})",
+                                        SwErrors.swFileLoadError, {"load_errors": err_val})
+                if err_val:
+                    # SolidWorks opened the document but flagged a problem; for an assembly, error 2 means
+                    # component files are missing. The document IS open, so this is a success with a
+                    # warning (it used to be "Failed to open (error 2)" while the assembly stayed open).
+                    load_warning = (f" [WARNING: SolidWorks opened the file but reported: "
+                                    f"{describe_load_errors(err_val)} (swFileLoadError_e {err_val}). "
+                                    "Run inspect_rebuild_errors to list missing component files.]")
             
             title = self._get_doc_title(doc)
+            if err_val:
+                missing_data = {"load_errors": err_val}
 
             # A document that is already loaded as a component of an open assembly is returned by
             # OpenDoc6 without becoming the active document, so the next part tools edited the
@@ -638,9 +646,10 @@ class DocumentOperations:
                 self._reference_name_clashes(filepath, loaded_before)
                 + [h for h in self._child_name_collisions(doc, loaded_before)
                    if self._is_embedded_child_path(h["file"])]) + self._embedded_owner_clashes(doc)
-            return self._result(True, f"Opened and active: {title}" + self._collision_warning(hits),
+            return self._result(True, f"Opened and active: {title}" + load_warning + self._collision_warning(hits),
                               SwErrors.swSuccess,
-                              {"name": title, "path": filepath, "active": True, "child_name_collisions": hits})
+                              {"name": title, "path": filepath, "active": True, "child_name_collisions": hits,
+                               **missing_data})
             
         except Exception as e:
             logger.error(f"Open document error: {e}\n{traceback.format_exc()}")
@@ -879,8 +888,9 @@ class DocumentOperations:
                         except OSError:
                             hints.append("the file exists and is locked or read-only (open in another program, "
                                          "or a OneDrive/antivirus lock)")
-                    if dir_path and not os.access(dir_path, os.W_OK):
-                        hints.append(f"the folder {dir_path} is not writable")
+                    folder_issue = folder_write_problem(dir_path)
+                    if folder_issue:
+                        hints.append(folder_issue)
                     if len(filepath) > 255:
                         hints.append("the path is longer than 255 characters")
                     return self._result(

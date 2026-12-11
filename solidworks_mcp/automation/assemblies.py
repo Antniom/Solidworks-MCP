@@ -10,7 +10,7 @@ from typing import Dict, List, Optional, Any
 
 from ..constants import SwErrors, SwDocumentTypes, SwMateTypes
 from ..core import get_fs_policy, capture_pre_mutation_state, verify_mutation_post_condition
-from ..core.com_compat import get_attr_or_call, byref_int
+from ..core.com_compat import get_attr_or_call, byref_int, open_doc6
 
 try:
     import win32com.client
@@ -124,7 +124,7 @@ class AssemblyOperations:
                     logger.debug(f"add_component: DocumentVisible(False) failed: {vis_ex}")
                 try:
                     # OpenDoc6 with Option 1 = swOpenDocOptions_Silent
-                    comp_doc = self._sw_app.OpenDoc6(component_path, int(doc_type), 1, "", errors, warnings)
+                    comp_doc, _err, _warn = open_doc6(self._sw_app, component_path, int(doc_type), 1)
                 finally:
                     try:
                         self._sw_app.DocumentVisible(True, int(doc_type))

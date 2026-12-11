@@ -184,6 +184,32 @@ class ReferenceGeometryOperations:
                 sel_err = self._select_model_refs(list(entities), unit)
                 if sel_err:
                     return sel_err
+            # IMeasure gives nothing for 0 or for 3+ selected entities. The selection left by a
+            # select(append) with several matches (3, 4, 42 faces) was reported only as "Measure returned
+            # no values" and filed as a server defect (Dec 2026 reports). Say what is selected instead.
+            sel_types: List[str] = []
+            try:
+                sm = doc.SelectionManager
+                n_sel = int(get_attr_or_call(sm, "GetSelectedObjectCount2", -1) or 0)
+                type_names = {1: "edge", 2: "face", 3: "vertex", 4: "plane", 5: "axis", 22: "point",
+                              20: "component", 9: "sketch segment", 11: "sketch point"}
+                for i in range(1, min(n_sel, 6) + 1):
+                    try:
+                        sel_types.append(type_names.get(int(sm.GetSelectedObjectType3(i, -1)), "entity"))
+                    except Exception:
+                        sel_types.append("entity")
+            except Exception:
+                n_sel = -1
+            if n_sel == 0:
+                return self._result(False, "Nothing is selected: pass entities, or select one or two faces, edges, "
+                                           "vertices, planes or axes first.", SwErrors.swSelectionError)
+            if n_sel > 2:
+                doc.ClearSelection2(True)
+                return self._result(False, f"{n_sel} entities are selected ({', '.join(sel_types)}"
+                                           f"{', ...' if n_sel > len(sel_types) else ''}); Measure works on one or two. "
+                                           "Narrow the select filters (or use append: false) so exactly one or two "
+                                           "remain, or pass entities.", SwErrors.swSelectionError,
+                                    {"selected_count": n_sel})
             meas = get_attr_or_call(doc.Extension, "CreateMeasure")
             if meas is None:
                 return self._result(False, "IMeasure is not available", SwErrors.swGeneralError)
@@ -244,7 +270,9 @@ class ReferenceGeometryOperations:
                     out["center_distance"] = L(cd)
             doc.ClearSelection2(True)
             if not out:
-                return self._result(False, "Measure returned no values for this selection", SwErrors.swGeneralError)
+                return self._result(False, f"Measure returned no values for this selection "
+                                           f"({', '.join(sel_types) or 'unknown entities'})",
+                                    SwErrors.swGeneralError, {"selected_types": sel_types})
             parts = [f"{k}={v}" for k, v in out.items()]
             return self._result(True, f"Measured ({u}; area in {u}², angle in degrees): " + ", ".join(parts),
                                 SwErrors.swSuccess, {"unit": u, **out})

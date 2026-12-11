@@ -24,7 +24,7 @@ import win32com.client
 from typing import Any, Dict, List, Optional, Tuple
 
 from ..constants import SwErrors
-from ..core.com_compat import byref_int, get_attr_or_call
+from ..core.com_compat import byref_int, com_out, describe_load_errors, get_attr_or_call, open_doc6
 
 logger = logging.getLogger(__name__)
 
@@ -347,15 +347,18 @@ class ToolboxOperations:
             if not r["success"]:
                 return r
         app = self._sw_app
-        e, w = byref_int(0), byref_int(0)
-        doc = app.OpenDoc6(part_path, 1, 1, "", e, w)
+        # open_doc6/com_out: with early binding OpenDoc6 returns (doc, errors, warnings) and the old code
+        # failed with "'tuple' object has no attribute 'Extension'" (Dec 2026 report).
+        doc, open_err, _ = open_doc6(app, part_path, 1, 1)
         if doc is None:
-            return self._result(False, f"Could not open {part_path} (error {e.value})", SwErrors.swFileNotFoundError)
+            return self._result(False, f"Could not open {part_path}: {describe_load_errors(open_err)}",
+                                SwErrors.swFileLoadError)
+        e, w = byref_int(0), byref_int(0)
         try:
             null = win32com.client.VARIANT(pythoncom.VT_DISPATCH, None)
-            ok = doc.Extension.SaveAs3(target, 0, 1, null, null, e, w)  # silent; doc now IS the copy
+            ok, (save_err, _) = com_out(doc.Extension.SaveAs3(target, 0, 1, null, null, e, w), e, w)  # silent; doc now IS the copy
             if not ok:
-                return self._result(False, f"SaveAs to {target} failed (error {e.value})", SwErrors.swOperationFailed)
+                return self._result(False, f"SaveAs to {target} failed (error {save_err})", SwErrors.swOperationFailed)
             try:
                 doc.Extension.ToolboxPartType = 0  # swNotAToolboxPart: the Toolbox add-in leaves it alone
             except Exception as ex:
@@ -393,7 +396,7 @@ class ToolboxOperations:
                 box = [round((b[i + 3] - b[i]) * 1000.0, 3) for i in range(3)]
             except Exception:
                 pass
-            doc.Save3(1, e, w)
+            com_out(doc.Save3(1, e, w), e, w)
             data.update(dimensions_set=set_ok, dimensions_failed=failed, box_mm=box)
             msg = f"Created {target}" + (f"; {len(failed)} dimension(s) not set" if failed else "")
             return self._result(not failed or bool(set_ok), msg, SwErrors.swSuccess, data)
