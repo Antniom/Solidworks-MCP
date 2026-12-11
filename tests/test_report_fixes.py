@@ -317,3 +317,15 @@ def test_fabrication_tool_schemas():
     assert v("weldment", {"action": "cut_list"}) is None
     assert v("mold", {"action": "tooling_split", "sketch": "Sketch2", "distance": 30, "distance2": 15}) is None
     assert v("mold", {"action": "core"}) is not None
+
+
+def test_evaluate_and_assembly_tool_schemas():
+    v = server._validate_tool_arguments
+    assert v("evaluate", {"action": "thickness_analysis", "min_thickness": 2}) is None
+    assert v("evaluate", {"action": "section_properties", "faces": [{"face": [30, 0, 20]}]}) is None
+    assert v("assembly_edit", {"action": "linear_pattern", "components": ["peg-1"], "direction": {"edge": [100, 10, 0]},
+                               "count": 4, "spacing": 40}) is None
+    assert v("assembly_edit", {"action": "replace", "components": ["peg-1"], "new_path": "C:/x/post.SLDPRT"}) is None
+    assert v("advanced_mate", {"type": "width", "width": [{"face": [0, 5, 50]}, {"face": [200, 5, 50]}],
+                               "tab": [{"face": [94, 25, 50]}, {"face": [106, 25, 50]}]}) is None
+    assert v("advanced_mate", {"type": "cam"}) is not None  # left out: it crashed SolidWorks

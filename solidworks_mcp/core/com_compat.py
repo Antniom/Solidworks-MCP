@@ -151,6 +151,15 @@ def com_out(res: Any, *byrefs: Any) -> tuple:
     return res, [getattr(b, "value", b) for b in byrefs]
 
 
+def invoke_method(obj: Any, name: str, *args: Any) -> Any:
+    """Call a COM method by name as a METHOD. pywin32 late binding sometimes reads a method that takes
+    arguments as a property first (IModelDocExtension.GetSectionProperties2 came back as a tuple), so
+    `obj.Name(args)` fails with "'tuple' object is not callable"."""
+    ole = obj._oleobj_
+    dispid = ole.GetIDsOfNames(name)
+    return ole.Invoke(dispid, 0, pythoncom.DISPATCH_METHOD, True, *args)
+
+
 def open_doc6(app: Any, path: str, doc_type: int, options: int = 1, config: str = "") -> tuple:
     """ISldWorks.OpenDoc6 for both binding modes: returns (doc or None, errors, warnings)."""
     e, w = byref_int(0), byref_int(0)

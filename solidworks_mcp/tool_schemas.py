@@ -1079,6 +1079,58 @@ def _build_tools() -> List[Tool]:
                 "reverse": {"type": "boolean", "default": False}, "unit": {"type": "string", "enum": ["mm", "inch", "m", "cm"]}},
                 "required": ["action"], "additionalProperties": False}),
         Tool(
+            name="evaluate",
+            description=("Evaluate the model: 'geometry_check' (invalid geometry faults, edges under 0.01 mm); "
+                         "'draft_analysis' (draft angle of every face against pull [x, y, z], faces under min_draft "
+                         "degrees and undercuts - moulding DFM); 'thickness_analysis' (wall thickness at each face by an "
+                         "inward ray, faces thinner than min_thickness); 'clearance' (minimum gap between assembly "
+                         "components, optionally only the named components); 'section_properties' (area, centroid, "
+                         "area moments of planar faces); 'mass_properties' (mass, centre of mass, inertia tensor, "
+                         "principal moments and axes)."),
+            inputSchema={"type": "object", "properties": {
+                "action": {"type": "string", "enum": ["geometry_check", "draft_analysis", "thickness_analysis", "clearance",
+                                                     "section_properties", "mass_properties"]},
+                "pull": _PT3, "min_draft": {"type": "number", "default": 1.0},
+                "min_thickness": {"type": "number", "exclusiveMinimum": 0},
+                "max_faces": {"type": "integer", "minimum": 1, "default": 400}, "faces": {"type": "array", "items": _MODEL_REF, "minItems": 1, "description": _MODEL_REF_HINT},
+                "components": {"type": "array", "items": {"type": "string"}}, "unit": {"type": "string", "enum": ["mm", "inch", "m", "cm"]}},
+                "required": ["action"], "additionalProperties": False}),
+        Tool(
+            name="assembly_edit",
+            description=("Assembly operations: 'linear_pattern' of components (direction = an edge/axis/face, count, "
+                         "spacing; optional direction2/count2/spacing2); 'circular_pattern' (axis = an axis, cylinder or "
+                         "circular edge, count, angle = total degrees); 'mirror' components about plane; 'replace' one "
+                         "component with new_path (all_instances, mates re-attached where possible). components are "
+                         "names from list_components."),
+            inputSchema={"type": "object", "properties": {
+                "action": {"type": "string", "enum": ["linear_pattern", "circular_pattern", "mirror", "replace"]},
+                "components": {"type": "array", "items": {"type": "string"}, "minItems": 1},
+                "direction": _MODEL_REF, "direction2": _MODEL_REF, "axis": _MODEL_REF, "plane": _MODEL_REF,
+                "count": {"type": "integer", "minimum": 2, "default": 2}, "spacing": {"type": "number", "exclusiveMinimum": 0},
+                "count2": {"type": "integer", "minimum": 1, "default": 1}, "spacing2": {"type": "number", "exclusiveMinimum": 0},
+                "angle": {"type": "number", "default": 360}, "equal_spacing": {"type": "boolean", "default": True},
+                "reverse": {"type": "boolean", "default": False}, "new_path": {"type": "string"},
+                "all_instances": {"type": "boolean", "default": False}, "unit": {"type": "string", "enum": ["mm", "inch", "m", "cm"]}},
+                "required": ["action"], "additionalProperties": False}),
+        Tool(
+            name="advanced_mate",
+            description=("Advanced and mechanical mates (add_mate has the standard ones): 'symmetric' (two entities + "
+                         "plane); 'width' (width = two faces of the slot/opening, tab = two faces or a cylinder centred "
+                         "in it); 'slot' (slot face + pin cylinder); 'screw' (two cylinders, pitch per revolution); "
+                         "'hinge' (two cylinders then two faces); 'rack_pinion' (rack linear edge, pinion circular edge, "
+                         "diameter); 'linear_coupler' (one face per moving component, ratio [a, b]); 'profile_center' "
+                         "(two profile faces); 'lock' (components: two names); 'path', 'universal_joint' (entities). "
+                         "Entities as {\"face\": [x, y, z]} in assembly coordinates."),
+            inputSchema={"type": "object", "properties": {
+                "type": {"type": "string", "enum": ["symmetric", "width", "slot", "screw", "hinge", "rack_pinion",
+                                                   "linear_coupler", "profile_center", "lock", "path", "universal_joint"]},
+                "entities": {"type": "array", "items": _MODEL_REF, "minItems": 1, "description": _MODEL_REF_HINT}, "plane": _MODEL_REF, "width": {"type": "array", "items": _MODEL_REF, "minItems": 1, "description": _MODEL_REF_HINT}, "tab": {"type": "array", "items": _MODEL_REF, "minItems": 1, "description": _MODEL_REF_HINT},
+                "ratio": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
+                "pitch": {"type": "number", "exclusiveMinimum": 0}, "diameter": {"type": "number", "exclusiveMinimum": 0},
+                "components": {"type": "array", "items": {"type": "string"}, "minItems": 2, "maxItems": 2},
+                "reverse": {"type": "boolean", "default": False}, "unit": {"type": "string", "enum": ["mm", "inch", "m", "cm"]}},
+                "required": ["type"], "additionalProperties": False}),
+        Tool(
             name="create_reference_plane",
             description=("Create a reference plane. mode 'offset': parallel to a plane/planar face at distance (flip for "
                          "the other side); 'angle': through an edge/axis (2nd reference) at angle degrees to a plane/face "
