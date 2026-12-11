@@ -194,6 +194,13 @@ class DiagnosticOperations:
         """
         def _worker():
             if not self.app:
+                # connect like the document tools do: load_addin as the first call of a session failed with
+                # "Not connected" (Dec 2026)
+                try:
+                    self.connect()
+                except Exception:
+                    pass
+            if not self.app:
                 return False, "Not connected to SolidWorks", None
 
             dll_path = name_or_path

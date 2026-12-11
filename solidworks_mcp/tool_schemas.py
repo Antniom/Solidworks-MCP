@@ -1135,11 +1135,11 @@ def _build_tools() -> List[Tool]:
                          "in it); 'slot' (slot face + pin cylinder); 'screw' (two cylinders, pitch per revolution); "
                          "'hinge' (two cylinders then two faces); 'rack_pinion' (rack linear edge, pinion circular edge, "
                          "diameter); 'linear_coupler' (one face per moving component, ratio [a, b]); 'profile_center' "
-                         "(two profile faces); 'lock' (components: two names); 'path', 'universal_joint' (entities). "
+                         "(two profile faces); 'lock' (components: two names). "
                          "Entities as {\"face\": [x, y, z]} in assembly coordinates."),
             inputSchema={"type": "object", "properties": {
                 "type": {"type": "string", "enum": ["symmetric", "width", "slot", "screw", "hinge", "rack_pinion",
-                                                   "linear_coupler", "profile_center", "lock", "path", "universal_joint"]},
+                                                   "linear_coupler", "profile_center", "lock"]},
                 "entities": {"type": "array", "items": _MODEL_REF, "minItems": 1, "description": _MODEL_REF_HINT}, "plane": _MODEL_REF, "width": {"type": "array", "items": _MODEL_REF, "minItems": 1, "description": _MODEL_REF_HINT}, "tab": {"type": "array", "items": _MODEL_REF, "minItems": 1, "description": _MODEL_REF_HINT},
                 "ratio": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
                 "pitch": {"type": "number", "exclusiveMinimum": 0}, "diameter": {"type": "number", "exclusiveMinimum": 0},
@@ -1217,9 +1217,7 @@ def _build_tools() -> List[Tool]:
             description=("Motion studies in the active assembly: 'create' (name, study_type animation / basic_motion / "
                          "motion_analysis - the last needs load_addin motion -, duration s); 'add_motor' (motor rotary / "
                          "linear, location = a cylindrical face or circular edge (rotary) or a face/edge (linear), "
-                         "speed rpm or mm/s, optional direction and relative_to component); 'add_spring' (location and "
-                         "direction = the two faces it joins, speed = spring constant N/mm, time = free length mm; basic "
-                         "motion or motion analysis); 'mate_keyframe' (animation: relative_to = a distance/angle mate, "
+                         "speed rpm or mm/s, optional direction and relative_to component); 'mate_keyframe' (animation: relative_to = a distance/angle mate, "
                          "time s, speed = the mate value then); 'rotate_model' (axis x/y/z, "
                          "revolutions, duration) and 'explode' (needs an exploded view) animations; 'calculate'; "
                          "'frames' saves frame_count PNG frames of the study to the folder filepath; 'list'. SOLIDWORKS "
@@ -1227,8 +1225,8 @@ def _build_tools() -> List[Tool]:
             inputSchema={
                 "type": "object",
                 "properties": {
-                    "action": {"type": "string", "enum": ["create", "list", "add_motor", "add_spring", "mate_keyframe", "rotate_model", "explode", "calculate", "frames"]},
-                    "time": {"type": "number", "minimum": 0, "description": "mate_keyframe: key time (s); add_spring: free length (mm)"},
+                    "action": {"type": "string", "enum": ["create", "list", "add_motor", "mate_keyframe", "rotate_model", "explode", "calculate", "frames"]},
+                    "time": {"type": "number", "minimum": 0, "description": "mate_keyframe: key time (s)"},
                     "name": {"type": "string"},
                     "study_type": {"type": "string", "enum": ["animation", "basic_motion", "motion_analysis"], "default": "animation"},
                     "duration": {"type": "number", "exclusiveMinimum": 0},

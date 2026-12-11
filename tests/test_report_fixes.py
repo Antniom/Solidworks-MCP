@@ -339,4 +339,5 @@ def test_drawing_fea_motion_tool_schemas():
     assert v("fea_setup", {"action": "frequencies", "study_name": "F1"}) is None
     assert v("motion_study", {"action": "add_motor", "location": {"face": [55, 25, 50]}, "speed": 60}) is None
     assert v("motion_study", {"action": "results"}) is not None
+    assert v("motion_study", {"action": "add_spring"}) is not None
     assert v("capture_viewport", {"section_plane": "Right", "section_offset": 25}) is None

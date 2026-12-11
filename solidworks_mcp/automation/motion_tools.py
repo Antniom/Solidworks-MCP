@@ -17,7 +17,9 @@ from ..core.com_compat import get_attr_or_call, invoke_method
 
 logger = logging.getLogger(__name__)
 
-MOTION_ACTIONS = ("create", "list", "add_motor", "add_spring", "mate_keyframe", "rotate_model", "explode", "calculate",
+# add_spring left out: the spring definition exposes no references through IDispatch and pre-selected faces
+# built nothing (Dec 2026).
+MOTION_ACTIONS = ("create", "list", "add_motor", "mate_keyframe", "rotate_model", "explode", "calculate",
                   "frames")
 _STUDY_TYPE = {"animation": 1, "basic_motion": 2, "motion_analysis": 4}
 _FM_LINEAR_MOTOR, _FM_ROTARY_MOTOR = 77, 78   # swFeatureNameID_e swFmAEMLinearMotor / swFmAEMRotationalMotor
@@ -133,24 +135,6 @@ class MotionToolOperations:
                 return self._result(True, f"{'Rotary' if rotary else 'Linear'} motor {speed} {'rpm' if rotary else 'mm/s'} "
                                           f"added to '{sname}': {get_attr_or_call(f, 'Name')}", SwErrors.swSuccess,
                                     {"study": sname, "motor": str(get_attr_or_call(f, "Name"))})
-            if action == "add_spring":
-                if not location or not direction or speed is None:
-                    return self._result(False, "add_spring needs location and direction (the two faces/edges it joins) "
-                                               "and speed = spring constant (N/mm)", SwErrors.swInvalidParameter)
-                md = st.CreateDefinition(79)  # swFmAEMLinearSpring
-                if md is None:
-                    return self._result(False, "could not create the spring definition (basic motion or motion "
-                                               "analysis study needed)", SwErrors.swFeatureError)
-                from .assembly_tools import set_prop
-                set_prop(md, "LoadReferences", self._picked(doc, [location, direction], unit))
-                set_prop(md, "SpringConstant", float(speed) * 1000.0)  # N/mm -> N/m
-                if time is not None:
-                    set_prop(md, "FreeLength", self._units.to_meters(float(time), unit))
-                f = st.CreateFeature(md)
-                if f is None:
-                    return self._result(False, "SolidWorks did not create the spring", SwErrors.swFeatureError)
-                return self._result(True, f"Spring {speed} N/mm added to '{sname}': {get_attr_or_call(f, 'Name')}",
-                                    SwErrors.swSuccess, {"study": sname, "spring": str(get_attr_or_call(f, "Name"))})
             if action == "mate_keyframe":
                 # Animation keyframe: at `time`, drive the mate dimension to `speed` (mm or degrees); the
                 # animation study records the change as a key (autokey).

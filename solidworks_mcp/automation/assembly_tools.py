@@ -24,8 +24,9 @@ from ..core.com_compat import get_attr_or_call
 logger = logging.getLogger(__name__)
 
 # cam (9) is left out: CreateMate and AddMate5 for a cam mate threw inside SolidWorks and crashed it (Dec 2026).
-_MATE = {"symmetric": 8, "width": 11, "rack_pinion": 13, "path": 15, "lock": 16, "screw": 17,
-         "linear_coupler": 18, "universal_joint": 19, "slot": 21, "hinge": 22, "profile_center": 24}
+# path (15): CreateMateData returns nothing for it; universal joint (19): no combination of entities built one.
+_MATE = {"symmetric": 8, "width": 11, "rack_pinion": 13, "lock": 16, "screw": 17,
+         "linear_coupler": 18, "slot": 21, "hinge": 22, "profile_center": 24}
 _SW_FM_LOCAL_LPATTERN, _SW_FM_LOCAL_CIRPATTERN = 108, 109
 
 
@@ -213,24 +214,47 @@ class AssemblyToolOperations:
                     return self._result(False, "cavity needs components: the mold block first, then the part(s) to "
                                                "subtract", SwErrors.swInvalidParameter)
                 target, tools = comps[0], comps[1:]
+                if not str(get_attr_or_call(doc, "GetPathName") or ""):
+                    return self._result(False, "cavity edits the block in context, which needs the assembly saved first "
+                                               "(save_document)", SwErrors.swInvalidParameter)
+                md = get_attr_or_call(target, "GetModelDoc2")
+
+                def feats():
+                    out, f = [], get_attr_or_call(md, "FirstFeature")
+                    while f is not None:
+                        out.append(str(get_attr_or_call(f, "Name")))
+                        f = get_attr_or_call(f, "GetNextFeature")
+                    return out
+
+                def vol():
+                    try:
+                        return round(float(get_attr_or_call(md, "GetMassProperties")[3]) * 1e9, 3)
+                    except Exception:
+                        return None
+                before, v0 = set(feats()), vol()
                 doc.ClearSelection2(True)
                 target.Select4(False, win32com.client.VARIANT(pythoncom.VT_DISPATCH, None), False)
                 info = win32com.client.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
-                doc.EditPart2(True, False, info)
+                if doc.EditPart2(True, False, info) != 0:
+                    return self._result(False, f"could not edit {components[0]} in context (EditPart2 info {info.value})",
+                                        SwErrors.swFeatureError)
                 try:
                     doc.ClearSelection2(True)
                     for i, c in enumerate(tools):
                         c.Select4(i > 0, win32com.client.VARIANT(pythoncom.VT_DISPATCH, None), False)
                     s_pct = float(shrinkage or 0.0)
-                    f = doc.InsertCavity4(s_pct, s_pct, s_pct, True, 1, -1)  # ScaleType 1 = about part centroid
+                    doc.InsertCavity4(s_pct, s_pct, s_pct, True, 1, -1)  # returns nothing; judged from the tree below
                 finally:
                     get_attr_or_call(doc, "EditAssembly")
                     get_attr_or_call(doc, "EditRebuild3")
-                if not f:
+                new = [n for n in feats() if n not in before]
+                if not new:
                     return self._result(False, "Cavity was not created (the parts must overlap the block).",
                                         SwErrors.swFeatureError)
-                return self._result(True, f"Cavity in {components[0]} from {components[1:]} (shrinkage {shrinkage or 0} %)",
-                                    SwErrors.swSuccess, {"feature_name": str(get_attr_or_call(f, "Name"))})
+                v1 = vol()
+                return self._result(True, f"Cavity {new[-1]} in {components[0]} from {components[1:]} (shrinkage "
+                                          f"{shrinkage or 0} %), block volume {v0} -> {v1} mm3", SwErrors.swSuccess,
+                                    {"feature_name": new[-1], "volume_before_mm3": v0, "volume_after_mm3": v1})
             return self._result(False, "action must be linear_pattern, circular_pattern, mirror, replace or cavity",
                                 SwErrors.swInvalidParameter)
         except LookupError as e:
