@@ -283,3 +283,19 @@ def test_sketch_draw_shape_argument_rules():
     assert not r["success"] and "width" in r["message"]
     r = server._sketch_draw({"shape": "ellipse", "radius": 5, "minor_radius": 2, "sides": 6})
     assert not r["success"] and "sides" in r["message"]
+
+
+def test_feature3d_tool_schemas():
+    v = server._validate_tool_arguments
+    assert v("loft", {"profiles": ["Sketch1", "Sketch2"], "cut": True}) is None
+    assert v("loft", {"profiles": ["Sketch1"]}) is not None
+    assert v("sweep", {"profile": "Sketch1", "path": "3DSketch1"}) is None
+    assert v("rib", {"sketch": "Sketch3", "thickness": 2}) is None
+    assert v("draft", {"neutral": {"plane": "Top"}, "faces": [{"face": [0, 0, 0]}], "angle": 3}) is None
+    assert v("cosmetic_thread", {"edge": [4, 60, 0], "diameter": 10, "depth": 12}) is None
+    assert v("reference_geometry", {"kind": "axis", "references": [{"plane": "Front"}, {"plane": "Right"}]}) is None
+    assert v("body_edit", {"action": "split", "tool": {"plane": "Front"}}) is None
+    assert v("curve", {"kind": "helix", "sketch": "Sketch6", "height": 30, "pitch": 5}) is None
+    assert v("wrap", {"sketch": "Sketch7", "face": {"face": [0, 30, 20]}, "type": "deboss"}) is None
+    assert v("face_edit", {"action": "translate", "faces": [{"face": [0, 0, 0]}], "translate": [0, 3, 0]}) is None
+    assert v("face_edit", {"action": "bogus", "faces": [{"face": [0, 0, 0]}]}) is not None

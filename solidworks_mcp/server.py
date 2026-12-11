@@ -354,8 +354,9 @@ def _auto_constrain_active_sketch() -> Optional[Dict[str, Any]]:
         doc, err = sw_automation.get_active_doc()
         if err or sw_automation.get_document_type(doc) == "Drawing":
             return None
-        if get_attr_or_call(doc.SketchManager, "ActiveSketch") is None:
-            return None
+        sk = get_attr_or_call(doc.SketchManager, "ActiveSketch")
+        if sk is None or sw_automation._sketch_is_3d(sk):
+            return None  # 3D sketches (paths, wireframes) are left as drawn
         res = sw_automation.fully_define_sketch(anchor_to_origin=True)
         data = res.get("data") or {}
         return {"fully_defined": bool(res.get("success")), "sketch_status": data.get("sketch_status"),
@@ -1104,6 +1105,18 @@ _TOOL_HANDLERS: Dict[str, Callable[[dict], Dict[str, Any]]] = {
         'drawing': _auto('create_new_drawing', 'paper_size'),
     }, default='part'),
     'create_sketch': _create_sketch,
+    'loft': _auto('loft', 'profiles', 'guides', ('cut', False), ('merge', True), ('closed', False), 'thin_thickness', 'unit'),
+    'sweep': _auto('sweep', 'profile', 'path', 'guides', ('cut', False), ('merge', True)),
+    'rib': _auto('rib', 'sketch', 'thickness', ('both_sides', True), ('flip_side', False), ('flip_material', False),
+                 ('normal_to_sketch', False), ('draft_angle', 0.0), 'unit'),
+    'draft': _auto('draft', 'neutral', 'faces', 'angle', ('flip', False), 'unit'),
+    'cosmetic_thread': _auto('cosmetic_thread', 'edge', 'diameter', 'depth', ('through', False), ('note', ''), 'unit'),
+    'reference_geometry': _auto('reference_geometry', 'kind', 'references', 'origin', 'rotation_deg', 'unit'),
+    'body_edit': _auto('body_edit', 'action', 'bodies', 'tool', 'unit'),
+    'curve': _auto('curve', 'kind', 'sketch', 'faces', 'edges', 'points', 'height', 'pitch', 'revolutions',
+                   ('clockwise', False), ('reverse', False), ('start_angle', 0.0), ('taper_angle', 0.0), 'unit'),
+    'wrap': _auto('wrap', 'sketch', 'face', ('type', 'emboss'), ('depth', 1.0), ('reverse', False), 'unit'),
+    'face_edit': _auto('face_edit', 'action', 'faces', 'distance', 'translate', ('patch', 'patch'), ('reverse', False), 'unit'),
     'sketch_edit': _auto('sketch_edit', 'action', 'entities', 'model_entities', 'radius', 'distance', 'distance2',
                          'angle', ('chamfer_type', 'equal_distance'), ('both_directions', False), ('chain', True),
                          ('cap_ends', False), ('construction', False), ('reverse', False), ('inner_loops', True),
@@ -1217,6 +1230,7 @@ def _dispatch_dialog_tool(name: str, arguments: dict) -> Dict[str, Any]:
 
 _PART_MUTATING_TOOLS = {
     "extrude_sketch",
+    "loft", "sweep", "rib", "draft", "cosmetic_thread", "body_edit", "wrap", "face_edit",
     "scale_body",
     "sweep_tube",
     "combine_bodies",

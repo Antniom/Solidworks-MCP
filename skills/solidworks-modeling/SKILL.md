@@ -87,6 +87,14 @@ wrong way, shows up here first.
   model edges/faces projected into the sketch), `trim` (pick ON the piece to remove), `extend`, `mirror`
   (`mirror_line`), `linear_pattern`, `circular_pattern` (`center`, `count`). Each result lists the created
   entities in world mm.
+- **More part features** (sketch names from `get_feature_tree`; faces/edges as `{"face": [x, y, z]}`):
+  `loft` (`profiles` in order, `guides`, `cut`), `sweep` (`profile` + `path`, `cut`), `rib` (open contour
+  sketch, `thickness`), `draft` (`neutral` plane/face, `faces`, `angle`), `cosmetic_thread` (`edge`,
+  `diameter`, `depth`/`through`), `reference_geometry` (`axis` / `point` / `coordinate_system`),
+  `body_edit` (`split` with a plane `tool`, `delete`, `keep`), `curve` (`helix`/`spiral` around a sketch
+  circle, `split_line`, `projected`, `composite`, `xyz`), `wrap` (sketch onto a face: emboss/deboss/scribe),
+  `face_edit` (`delete` / `offset` / `translate` faces, also on imported STEP bodies). Each reports the
+  feature name and the volume and body-count change.
 - **3D sketch:** `create_sketch {"plane": "3d"}`, then `sketch_draw` `line` (`start`/`end`), `spline`
   (`world_points`) and `point` (`center`) in world coordinates, e.g. a sweep path.
 - Use true circles and arcs, never chains of short lines. Faceted profiles can't be found by

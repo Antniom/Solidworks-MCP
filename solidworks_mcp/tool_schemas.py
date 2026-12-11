@@ -873,6 +873,118 @@ def _build_tools() -> List[Tool]:
             }
         ),
         Tool(
+            name="loft",
+            description=("Loft (boss or cut) through two or more profile sketches, in order, with optional guide-curve "
+                         "sketches. Profiles are closed sketches on different planes (create_sketch with offset or "
+                         "plane_name). thin_thickness makes a thin-walled loft. Reports the volume change."),
+            inputSchema={"type": "object", "properties": {
+                "profiles": {"type": "array", "items": {"type": "string"}, "minItems": 2},
+                "guides": {"type": "array", "items": {"type": "string"}},
+                "cut": {"type": "boolean", "default": False}, "merge": {"type": "boolean", "default": True},
+                "closed": {"type": "boolean", "default": False},
+                "thin_thickness": {"type": "number", "exclusiveMinimum": 0}, "unit": {"type": "string", "enum": ["mm", "inch", "m", "cm"]}},
+                "required": ["profiles"], "additionalProperties": False}),
+        Tool(
+            name="sweep",
+            description=("Sweep (boss or cut) a closed profile sketch along a path sketch (2D or 3D sketch, open or "
+                         "closed; it must start on the profile's plane), with optional guide-curve sketches. For a round "
+                         "bar along a polyline use sweep_tube."),
+            inputSchema={"type": "object", "properties": {
+                "profile": {"type": "string", "description": "sketch name, e.g. 'Sketch2' (get_feature_tree)"}, "path": {"type": "string", "description": "sketch name, e.g. 'Sketch2' (get_feature_tree)"},
+                "guides": {"type": "array", "items": {"type": "string"}},
+                "cut": {"type": "boolean", "default": False}, "merge": {"type": "boolean", "default": True}},
+                "required": ["profile", "path"], "additionalProperties": False}),
+        Tool(
+            name="rib",
+            description=("Rib from an open sketch contour (e.g. a diagonal line in the corner of an L bracket): the "
+                         "contour is extended to the body and thickened. both_sides=true centres the thickness on the "
+                         "line; flip_side picks the side otherwise; flip_material if the rib grows away from the body."),
+            inputSchema={"type": "object", "properties": {
+                "sketch": {"type": "string", "description": "sketch name, e.g. 'Sketch2' (get_feature_tree)"}, "thickness": {"type": "number", "exclusiveMinimum": 0},
+                "both_sides": {"type": "boolean", "default": True}, "flip_side": {"type": "boolean", "default": False},
+                "flip_material": {"type": "boolean", "default": False},
+                "normal_to_sketch": {"type": "boolean", "default": False},
+                "draft_angle": {"type": "number", "default": 0}, "unit": {"type": "string", "enum": ["mm", "inch", "m", "cm"]}},
+                "required": ["sketch", "thickness"], "additionalProperties": False}),
+        Tool(
+            name="draft",
+            description=("Draft (taper) faces for moulding: neutral = the plane or face that keeps its size, faces = the "
+                         "faces to taper, angle in degrees; flip reverses the pull direction."),
+            inputSchema={"type": "object", "properties": {
+                "neutral": _MODEL_REF, "faces": {"type": "array", "items": _MODEL_REF, "minItems": 1, "description": _MODEL_REF_HINT},
+                "angle": {"type": "number", "exclusiveMinimum": 0, "maximum": 89},
+                "flip": {"type": "boolean", "default": False}, "unit": {"type": "string", "enum": ["mm", "inch", "m", "cm"]}},
+                "required": ["neutral", "faces", "angle"], "additionalProperties": False}),
+        Tool(
+            name="cosmetic_thread",
+            description=("Cosmetic thread on a hole or shaft: edge = a point on the circular edge where the thread "
+                         "starts, diameter = the thread's major diameter (shaft) or minor diameter (hole) as drawn, "
+                         "depth or through=true. Shows in drawings with the note text. For a modelled helical thread, "
+                         "use curve kind 'helix' plus sweep."),
+            inputSchema={"type": "object", "properties": {
+                "edge": _PT3, "diameter": {"type": "number", "exclusiveMinimum": 0},
+                "depth": {"type": "number", "exclusiveMinimum": 0}, "through": {"type": "boolean", "default": False},
+                "note": {"type": "string"}, "unit": {"type": "string", "enum": ["mm", "inch", "m", "cm"]}},
+                "required": ["edge", "diameter"], "additionalProperties": False}),
+        Tool(
+            name="reference_geometry",
+            description=("Reference geometry besides planes (create_reference_plane): kind 'axis' through references "
+                         "(a cylindrical face, a straight edge, two planes, or two vertices); 'point' at the centre of a "
+                         "circular edge, the centre of a face, or the intersection of two entities; 'coordinate_system' "
+                         "at origin [x, y, z] rotated by rotation_deg [rx, ry, rz]."),
+            inputSchema={"type": "object", "properties": {
+                "kind": {"type": "string", "enum": ["axis", "point", "coordinate_system"]},
+                "references": {"type": "array", "items": _MODEL_REF, "minItems": 1, "description": _MODEL_REF_HINT}, "origin": _PT3, "rotation_deg": _PT3, "unit": {"type": "string", "enum": ["mm", "inch", "m", "cm"]}},
+                "required": ["kind"], "additionalProperties": False}),
+        Tool(
+            name="body_edit",
+            description=("Multi-body parts: action 'split' cuts every solid body with tool (a plane or planar face) "
+                         "into separate bodies; 'delete' removes bodies; 'keep' keeps only the listed bodies. Bodies are "
+                         "1-based indexes as listed by list_topology kind=bodies."),
+            inputSchema={"type": "object", "properties": {
+                "action": {"type": "string", "enum": ["split", "delete", "keep"]},
+                "bodies": {"type": "array", "items": {"type": "integer", "minimum": 1}},
+                "tool": _MODEL_REF, "unit": {"type": "string", "enum": ["mm", "inch", "m", "cm"]}},
+                "required": ["action"], "additionalProperties": False}),
+        Tool(
+            name="curve",
+            description=("Curves: kind 'helix' around the one circle in sketch (two of height, pitch, revolutions; "
+                         "clockwise, taper_angle, start_angle) - e.g. a spring or thread path for sweep; 'spiral' (pitch, "
+                         "revolutions); 'split_line' projects sketch onto faces and splits them (load patches, parting "
+                         "lines); 'projected' projects sketch onto faces as a 3D curve; 'composite' joins connected edges; "
+                         "'xyz' a curve through world points."),
+            inputSchema={"type": "object", "properties": {
+                "kind": {"type": "string", "enum": ["helix", "spiral", "split_line", "projected", "composite", "xyz"]},
+                "sketch": {"type": "string", "description": "sketch name, e.g. 'Sketch2' (get_feature_tree)"}, "faces": {"type": "array", "items": _MODEL_REF, "minItems": 1, "description": _MODEL_REF_HINT}, "edges": {"type": "array", "items": _MODEL_REF, "minItems": 1, "description": _MODEL_REF_HINT},
+                "points": {"type": "array", "items": _PT3, "minItems": 2},
+                "height": {"type": "number", "exclusiveMinimum": 0}, "pitch": {"type": "number", "exclusiveMinimum": 0},
+                "revolutions": {"type": "number", "exclusiveMinimum": 0},
+                "clockwise": {"type": "boolean", "default": False}, "reverse": {"type": "boolean", "default": False},
+                "start_angle": {"type": "number", "default": 0}, "taper_angle": {"type": "number", "default": 0}, "unit": {"type": "string", "enum": ["mm", "inch", "m", "cm"]}},
+                "required": ["kind"], "additionalProperties": False}),
+        Tool(
+            name="wrap",
+            description=("Wrap a closed 2D sketch (text or shapes) onto a cylindrical, conical or planar face: type "
+                         "emboss (raised), deboss (cut in) or scribe (split lines only), depth."),
+            inputSchema={"type": "object", "properties": {
+                "sketch": {"type": "string", "description": "sketch name, e.g. 'Sketch2' (get_feature_tree)"}, "face": _MODEL_REF,
+                "type": {"type": "string", "enum": ["emboss", "deboss", "scribe"], "default": "emboss"},
+                "depth": {"type": "number", "exclusiveMinimum": 0, "default": 1},
+                "reverse": {"type": "boolean", "default": False}, "unit": {"type": "string", "enum": ["mm", "inch", "m", "cm"]}},
+                "required": ["sketch", "face"], "additionalProperties": False}),
+        Tool(
+            name="face_edit",
+            description=("Direct editing of faces (also on imported bodies without history): action 'delete' removes "
+                         "faces (patch closes the gap from the neighbours, fill fills it, none leaves a surface); "
+                         "'offset' moves faces along their normals by distance (negative = inwards); 'translate' moves "
+                         "faces by [dx, dy, dz] - e.g. stretch a bought STEP part."),
+            inputSchema={"type": "object", "properties": {
+                "action": {"type": "string", "enum": ["delete", "offset", "translate"]},
+                "faces": {"type": "array", "items": _MODEL_REF, "minItems": 1, "description": _MODEL_REF_HINT}, "distance": {"type": "number"}, "translate": _PT3,
+                "patch": {"type": "string", "enum": ["patch", "fill", "fill_tangent", "none"], "default": "patch"},
+                "reverse": {"type": "boolean", "default": False}, "unit": {"type": "string", "enum": ["mm", "inch", "m", "cm"]}},
+                "required": ["action", "faces"], "additionalProperties": False}),
+        Tool(
             name="create_reference_plane",
             description=("Create a reference plane. mode 'offset': parallel to a plane/planar face at distance (flip for "
                          "the other side); 'angle': through an edge/axis (2nd reference) at angle degrees to a plane/face "
