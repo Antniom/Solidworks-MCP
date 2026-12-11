@@ -341,3 +341,18 @@ def test_drawing_fea_motion_tool_schemas():
     assert v("motion_study", {"action": "results"}) is not None
     assert v("motion_study", {"action": "add_spring"}) is not None
     assert v("capture_viewport", {"section_plane": "Right", "section_offset": 25}) is None
+
+
+def test_component_lookup_prefers_exact_and_unique_leaf():
+    """MCP-086: a bare name must not resolve to a same-named part nested in a subassembly."""
+    from types import SimpleNamespace
+    from solidworks_mcp.automation.assembly_tools import AssemblyToolOperations as AssemblyToolsMixin
+
+    comps = [SimpleNamespace(Name2="A-1/Box-1"), SimpleNamespace(Name2="Box-1"), SimpleNamespace(Name2="B-1/Pin-1"),
+             SimpleNamespace(Name2="C-1/Pin-1"), SimpleNamespace(Name2="C-1/Nut-1")]
+    doc = SimpleNamespace(GetComponents=lambda top: comps)
+    m = AssemblyToolsMixin.__new__(AssemblyToolsMixin)
+    assert m._component(doc, "Box-1") is comps[1]
+    assert m._component(doc, "A-1/Box-1") is comps[0]
+    assert m._component(doc, "Pin-1") is None
+    assert m._component(doc, "Nut-1") is comps[4]

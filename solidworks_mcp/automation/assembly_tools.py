@@ -67,11 +67,17 @@ class AssemblyToolOperations:
         return doc, None
 
     def _component(self, doc, name: str):
-        for c in list(get_attr_or_call(doc, "GetComponents", False) or []):
-            n = str(get_attr_or_call(c, "Name2"))
-            if n.lower() == str(name).lower() or n.split("/")[-1].lower() == str(name).lower():
+        """Exact path first; a bare name then means the top-level instance, and a leaf name inside a
+        subassembly only when exactly one component has it (MCP-086: a top-level name used to resolve to a
+        same-named part nested in a subassembly, so a delete removed the nested one)."""
+        want = str(name).lower()
+        comps = list(get_attr_or_call(doc, "GetComponents", False) or [])
+        names = [str(get_attr_or_call(c, "Name2")) for c in comps]
+        for c, n in zip(comps, names):
+            if n.lower() == want:
                 return c
-        return None
+        leaf = [c for c, n in zip(comps, names) if n.split("/")[-1].lower() == want]
+        return leaf[0] if len(leaf) == 1 else None
 
     def _picked(self, doc, refs: List[Dict[str, Any]], unit: Optional[str]) -> List[Any]:
         """Select refs (faces/edges/planes...) and return the selected COM entities in order."""
