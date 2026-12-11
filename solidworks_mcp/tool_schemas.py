@@ -985,6 +985,47 @@ def _build_tools() -> List[Tool]:
                 "reverse": {"type": "boolean", "default": False}, "unit": {"type": "string", "enum": ["mm", "inch", "m", "cm"]}},
                 "required": ["action", "faces"], "additionalProperties": False}),
         Tool(
+            name="surface",
+            description=(
+                "Surface modelling, one `kind` per call (sketch names from get_feature_tree; faces/edges as "
+                "{\"face\": [x, y, z]}):\n"
+                "- extrude: sketch (open or closed), depth, both_directions, reverse.\n"
+                "- revolve: sketch with a centreline, angle (deg).\n"
+                "- loft: profiles (sketch names in order). sweep: sketch (profile) + path.\n"
+                "- planar: a closed sketch, or edges forming a closed loop.\n"
+                "- offset: faces, distance (0 = copy), reverse.\n"
+                "- fill: edges bounding a gap (patch), form_solid, merge.\n"
+                "- ruled: edges, distance (normal to the surface), reverse.\n"
+                "- knit: faces of the surfaces to join; form_solid=true for a closed volume.\n"
+                "- trim: sketch = the trim line in a sketch facing the surface, faces = the surface face(s), "
+                "remove = a point on each piece to delete.\n"
+                "- extend: edges, distance, linear.\n"
+                "- thicken: faces of the surface, thickness, side one/two/both, form_solid (fill an enclosed volume), merge.\n"
+                "- cut: faces of a surface (or plane) that cuts the solid; reverse keeps the other side.\n"
+                "Results report the feature, solid volume change and surface-body count."),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "kind": {"type": "string", "enum": ["extrude", "revolve", "loft", "sweep", "planar", "offset", "fill",
+                                                        "ruled", "knit", "trim", "extend", "thicken", "cut"]},
+                    "sketch": {"type": "string"}, "path": {"type": "string"},
+                    "profiles": {"type": "array", "items": {"type": "string"}, "minItems": 2},
+                    "faces": {"type": "array", "items": _MODEL_REF, "minItems": 1, "description": _MODEL_REF_HINT},
+                    "edges": {"type": "array", "items": _MODEL_REF, "minItems": 1, "description": _MODEL_REF_HINT},
+                    "remove": {"type": "array", "items": _PT3, "minItems": 1},
+                    "depth": {"type": "number", "exclusiveMinimum": 0}, "distance": {"type": "number"},
+                    "angle": {"type": "number", "default": 360}, "thickness": {"type": "number", "exclusiveMinimum": 0},
+                    "side": {"type": "string", "enum": ["one", "two", "both"], "default": "one"},
+                    "both_directions": {"type": "boolean", "default": False}, "reverse": {"type": "boolean", "default": False},
+                    "form_solid": {"type": "boolean", "default": False}, "merge": {"type": "boolean", "default": True},
+                    "closed": {"type": "boolean", "default": False}, "linear": {"type": "boolean", "default": False},
+                    "unit": {"type": "string", "enum": ["mm", "inch", "m", "cm"]}
+                },
+                "required": ["kind"],
+                "additionalProperties": False
+            }
+        ),
+        Tool(
             name="create_reference_plane",
             description=("Create a reference plane. mode 'offset': parallel to a plane/planar face at distance (flip for "
                          "the other side); 'angle': through an edge/axis (2nd reference) at angle degrees to a plane/face "

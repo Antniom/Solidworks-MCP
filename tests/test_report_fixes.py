@@ -299,3 +299,11 @@ def test_feature3d_tool_schemas():
     assert v("wrap", {"sketch": "Sketch7", "face": {"face": [0, 30, 20]}, "type": "deboss"}) is None
     assert v("face_edit", {"action": "translate", "faces": [{"face": [0, 0, 0]}], "translate": [0, 3, 0]}) is None
     assert v("face_edit", {"action": "bogus", "faces": [{"face": [0, 0, 0]}]}) is not None
+
+
+def test_surface_tool_schema():
+    v = server._validate_tool_arguments
+    assert v("surface", {"kind": "extrude", "sketch": "Sketch1", "depth": 20}) is None
+    assert v("surface", {"kind": "knit", "faces": [{"face": [0, 0, 0]}, {"face": [1, 1, 1]}], "form_solid": True}) is None
+    assert v("surface", {"kind": "trim", "sketch": "Sketch3", "faces": [{"face": [15, 60, 5]}], "remove": [[15, 60, 5]]}) is None
+    assert v("surface", {"kind": "bogus"}) is not None

@@ -95,6 +95,9 @@ wrong way, shows up here first.
   circle, `split_line`, `projected`, `composite`, `xyz`), `wrap` (sketch onto a face: emboss/deboss/scribe),
   `face_edit` (`delete` / `offset` / `translate` faces, also on imported STEP bodies). Each reports the
   feature name and the volume and body-count change.
+- **Surfaces:** `surface` with `kind` = extrude / revolve / loft / sweep / planar / offset / fill / ruled /
+  knit (`form_solid` closes a watertight set into a solid) / trim (`sketch` = trim line facing the surface,
+  `remove` = a point on each piece to delete) / extend / thicken / cut (a surface cuts the solid).
 - **3D sketch:** `create_sketch {"plane": "3d"}`, then `sketch_draw` `line` (`start`/`end`), `spline`
   (`world_points`) and `point` (`center`) in world coordinates, e.g. a sweep path.
 - Use true circles and arcs, never chains of short lines. Faceted profiles can't be found by

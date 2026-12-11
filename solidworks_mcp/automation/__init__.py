@@ -27,6 +27,7 @@ from .reference_geometry import ReferenceGeometryOperations
 from .body_ops import BodyOperations
 from .sketch_tools import SketchToolOperations
 from .features3d import Feature3DOperations
+from .surfaces import SurfaceOperations
 
 
 class SolidWorksAutomation(_BaseAutomation, DocumentOperations,
@@ -35,7 +36,8 @@ class SolidWorksAutomation(_BaseAutomation, DocumentOperations,
                            DrawingOperations, SimulationOperations, ThermalOperations, ToolboxOperations,
                            DiagnosticOperations, SheetMetalOperations,
                            SketchConstraintOperations, ReferenceGeometryOperations,
-                           BodyOperations, SketchToolOperations, Feature3DOperations):
+                           BodyOperations, SketchToolOperations, Feature3DOperations,
+                           SurfaceOperations):
     """
     Complete SolidWorks automation class
     

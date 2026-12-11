@@ -66,6 +66,8 @@ class ReferenceGeometryOperations:
         try:
             if self.get_document_type(doc) == "Part":
                 bodies = list(get_attr_or_call(doc, "GetBodies2", 0, True) or [])
+                # Surface (sheet) bodies too, so surface faces/edges can be picked (surface tools).
+                bodies += list(get_attr_or_call(doc, "GetBodies2", 1, True) or [])
         except Exception:
             bodies = []
         if not bodies:

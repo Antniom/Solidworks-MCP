@@ -1116,6 +1116,10 @@ _TOOL_HANDLERS: Dict[str, Callable[[dict], Dict[str, Any]]] = {
     'curve': _auto('curve', 'kind', 'sketch', 'faces', 'edges', 'points', 'height', 'pitch', 'revolutions',
                    ('clockwise', False), ('reverse', False), ('start_angle', 0.0), ('taper_angle', 0.0), 'unit'),
     'wrap': _auto('wrap', 'sketch', 'face', ('type', 'emboss'), ('depth', 1.0), ('reverse', False), 'unit'),
+    'surface': _auto('surface', 'kind', 'sketch', 'profiles', 'path', 'faces', 'edges', 'tool', 'remove', 'depth',
+                     'distance', ('angle', 360.0), 'thickness', ('side', 'one'), ('both_directions', False),
+                     ('reverse', False), ('form_solid', False), ('merge', True), ('closed', False), ('linear', False),
+                     'unit'),
     'face_edit': _auto('face_edit', 'action', 'faces', 'distance', 'translate', ('patch', 'patch'), ('reverse', False), 'unit'),
     'sketch_edit': _auto('sketch_edit', 'action', 'entities', 'model_entities', 'radius', 'distance', 'distance2',
                          'angle', ('chamfer_type', 'equal_distance'), ('both_directions', False), ('chain', True),
@@ -1230,7 +1234,7 @@ def _dispatch_dialog_tool(name: str, arguments: dict) -> Dict[str, Any]:
 
 _PART_MUTATING_TOOLS = {
     "extrude_sketch",
-    "loft", "sweep", "rib", "draft", "cosmetic_thread", "body_edit", "wrap", "face_edit",
+    "loft", "sweep", "rib", "draft", "cosmetic_thread", "body_edit", "wrap", "face_edit", "surface",
     "scale_body",
     "sweep_tube",
     "combine_bodies",
