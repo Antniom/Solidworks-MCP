@@ -667,6 +667,22 @@ def dismiss_dialog(
                 target_button = btn
                 break
 
+    # Owner-drawn dialogs (the SolidWorks "Modify" dimension box) have captionless icon buttons; a
+    # dialog's default command handler still takes WM_COMMAND IDOK / IDCANCEL (MCP-087).
+    if not target_button and action_norm in ("ok", "cancel", "close"):
+        cmd = IDOK if action_norm == "ok" else IDCANCEL
+        user32.PostMessageW(hwnd, WM_COMMAND, cmd, 0)
+        start_wait = time.time()
+        while user32.IsWindow(hwnd) and (time.time() - start_wait < 1.5):
+            time.sleep(0.05)
+        if not user32.IsWindow(hwnd):
+            return {
+                "success": True,
+                "message": f"No '{action}' button caption on dialog '{title}' (HWND: {hwnd}); sent WM_COMMAND "
+                           f"{'IDOK' if cmd == IDOK else 'IDCANCEL'} and verified the dialog closed.",
+                "action": action_norm,
+            }
+
     # If no button matches, return an error and leave the dialog open
     if not target_button:
         btn_names = [b.get("text", "") for b in buttons if b.get("text")]

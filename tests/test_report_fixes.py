@@ -356,3 +356,31 @@ def test_component_lookup_prefers_exact_and_unique_leaf():
     assert m._component(doc, "A-1/Box-1") is comps[0]
     assert m._component(doc, "Pin-1") is None
     assert m._component(doc, "Nut-1") is comps[4]
+
+
+def test_dismiss_dialog_falls_back_to_idok_for_captionless_buttons(monkeypatch):
+    """MCP-087: the SolidWorks Modify box has icon buttons with no caption; 'ok' must still close it."""
+    from solidworks_mcp.utils import dialog_manager as dm
+
+    state = {"open": True, "posted": []}
+
+    class FakeUser32:
+        def IsWindow(self, h):
+            return state["open"]
+
+        def PostMessageW(self, h, msg, wparam, lparam):
+            state["posted"].append((msg, wparam))
+            if msg == dm.WM_COMMAND and wparam == dm.IDOK:
+                state["open"] = False
+            return 1
+
+    monkeypatch.setattr(dm, "user32", FakeUser32())
+    monkeypatch.setattr(dm, "find_blocking_modal_dialog", lambda: {"hwnd": 42, "title": "Modify"})
+    monkeypatch.setattr(dm, "attach_to_window_desktop", lambda h: True)
+    monkeypatch.setattr(dm, "_get_window_text_safe", lambda h: "Modify")
+    monkeypatch.setattr(dm, "inspect_child_controls",
+                        lambda h: {"buttons": [{"text": "BUTTON", "id": 3333}, {"text": "THUMB WHEEL", "id": 5555}]})
+
+    r = dm.dismiss_dialog(action="ok")
+    assert r["success"] is True
+    assert (dm.WM_COMMAND, dm.IDOK) in state["posted"]
