@@ -28,6 +28,7 @@ from .body_ops import BodyOperations
 from .sketch_tools import SketchToolOperations
 from .features3d import Feature3DOperations
 from .surfaces import SurfaceOperations
+from .fabrication import FabricationOperations
 
 
 class SolidWorksAutomation(_BaseAutomation, DocumentOperations,
@@ -37,7 +38,7 @@ class SolidWorksAutomation(_BaseAutomation, DocumentOperations,
                            DiagnosticOperations, SheetMetalOperations,
                            SketchConstraintOperations, ReferenceGeometryOperations,
                            BodyOperations, SketchToolOperations, Feature3DOperations,
-                           SurfaceOperations):
+                           SurfaceOperations, FabricationOperations):
     """
     Complete SolidWorks automation class
     

@@ -307,3 +307,13 @@ def test_surface_tool_schema():
     assert v("surface", {"kind": "knit", "faces": [{"face": [0, 0, 0]}, {"face": [1, 1, 1]}], "form_solid": True}) is None
     assert v("surface", {"kind": "trim", "sketch": "Sketch3", "faces": [{"face": [15, 60, 5]}], "remove": [[15, 60, 5]]}) is None
     assert v("surface", {"kind": "bogus"}) is not None
+
+
+def test_fabrication_tool_schemas():
+    v = server._validate_tool_arguments
+    assert v("sheet_metal_edit", {"action": "hem", "edges": [{"edge": [70, 2, 60]}], "length": 8}) is None
+    assert v("sheet_metal_edit", {"action": "flatten"}) is None
+    assert v("weldment", {"action": "structural_member", "sketch": "Sketch1", "type": "square tube", "size": "40 x 40 x 4"}) is None
+    assert v("weldment", {"action": "cut_list"}) is None
+    assert v("mold", {"action": "tooling_split", "sketch": "Sketch2", "distance": 30, "distance2": 15}) is None
+    assert v("mold", {"action": "core"}) is not None

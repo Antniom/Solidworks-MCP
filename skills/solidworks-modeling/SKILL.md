@@ -98,6 +98,13 @@ wrong way, shows up here first.
 - **Surfaces:** `surface` with `kind` = extrude / revolve / loft / sweep / planar / offset / fill / ruled /
   knit (`form_solid` closes a watertight set into a solid) / trim (`sketch` = trim line facing the surface,
   `remove` = a point on each piece to delete) / extend / thicken / cut (a surface cuts the solid).
+- **Sheet metal extras:** `sheet_metal_edit` `hem` (edges), `sketched_bend` / `jog` (a line sketched ON the
+  face + the fixed `face`), `convert` (solid to sheet metal), `closed_corner`, `flatten` / `fold`.
+- **Weldments:** `weldment` `profiles` (library: standard -> types -> sizes), `structural_member` (sketch
+  lines + standard/type/size, corner miter/butt), `trim`, `end_cap`, `gusset`, `cut_list` (lengths, angles).
+- **Mold tools:** `mold` `parting_line` (pull plane + parting edges) -> `shutoff` -> `parting_surface` ->
+  `tooling_split` (block outline sketch on the parting plane; cavity block up, core block down, part kept).
+  Shrinkage first with `scale_body`. `close_sketch` returns the sketch name these tools take.
 - **3D sketch:** `create_sketch {"plane": "3d"}`, then `sketch_draw` `line` (`start`/`end`), `spline`
   (`world_points`) and `point` (`center`) in world coordinates, e.g. a sweep path.
 - Use true circles and arcs, never chains of short lines. Faceted profiles can't be found by

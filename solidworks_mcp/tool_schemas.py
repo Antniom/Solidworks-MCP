@@ -1026,6 +1026,59 @@ def _build_tools() -> List[Tool]:
             }
         ),
         Tool(
+            name="sheet_metal_edit",
+            description=("More sheet-metal features on an existing sheet-metal part: action 'hem' (edges, hem_type "
+                         "closed/open/teardrop/rolled/double, position inside/outside, length, gap); 'sketched_bend' "
+                         "(sketch = one line drawn ON the face - create_sketch face_point -, face = the side that stays "
+                         "fixed, angle, radius); 'jog' (same, plus offset); 'convert' a solid to sheet metal (face = fixed "
+                         "face, thickness, radius); 'closed_corner' (faces = flange end faces); 'flatten' / 'fold' the "
+                         "part (for drawings use export_flat_pattern_dxf)."),
+            inputSchema={"type": "object", "properties": {
+                "action": {"type": "string", "enum": ["hem", "sketched_bend", "jog", "convert", "closed_corner", "flatten", "fold"]},
+                "edges": {"type": "array", "items": _MODEL_REF, "minItems": 1, "description": _MODEL_REF_HINT}, "faces": {"type": "array", "items": _MODEL_REF, "minItems": 1, "description": _MODEL_REF_HINT}, "face": _MODEL_REF, "sketch": {"type": "string"},
+                "hem_type": {"type": "string", "enum": ["closed", "open", "teardrop", "rolled", "double"], "default": "closed"},
+                "position": {"type": "string", "enum": ["inside", "outside"], "default": "inside"},
+                "length": {"type": "number", "exclusiveMinimum": 0, "default": 10},
+                "gap": {"type": "number", "minimum": 0, "default": 0.5},
+                "angle": {"type": "number", "default": 90}, "radius": {"type": "number", "exclusiveMinimum": 0},
+                "offset": {"type": "number", "default": 10}, "thickness": {"type": "number", "exclusiveMinimum": 0},
+                "reverse": {"type": "boolean", "default": False}, "unit": {"type": "string", "enum": ["mm", "inch", "m", "cm"]}},
+                "required": ["action"], "additionalProperties": False}),
+        Tool(
+            name="weldment",
+            description=("Weldment frames: action 'profiles' lists the profile library (standard -> types; with type: "
+                         "its sizes); 'structural_member' sweeps a library profile (standard e.g. iso, type e.g. 'square "
+                         "tube', size e.g. '40 x 40 x 4') along the lines of sketch (2D or 3D sketch; segments = 1-based "
+                         "subset), corner miter/butt1/butt2/none, angle = profile rotation; 'trim' trims members (bodies, "
+                         "1-based) to faces; 'end_cap' closes tube ends (faces, thickness, inward); 'gusset' between two "
+                         "member faces (faces, depth, thickness); 'cut_list' returns lengths, angles, descriptions and "
+                         "quantities."),
+            inputSchema={"type": "object", "properties": {
+                "action": {"type": "string", "enum": ["profiles", "structural_member", "trim", "end_cap", "gusset", "cut_list"]},
+                "sketch": {"type": "string"}, "segments": {"type": "array", "items": {"type": "integer", "minimum": 1}},
+                "standard": {"type": "string", "default": "iso"}, "type": {"type": "string"}, "size": {"type": "string"},
+                "angle": {"type": "number", "default": 0},
+                "corner": {"type": "string", "enum": ["miter", "butt1", "butt2", "none"], "default": "miter"},
+                "bodies": {"type": "array", "items": {"type": "integer", "minimum": 1}}, "faces": {"type": "array", "items": _MODEL_REF, "minItems": 1, "description": _MODEL_REF_HINT},
+                "thickness": {"type": "number", "exclusiveMinimum": 0, "default": 5},
+                "depth": {"type": "number", "exclusiveMinimum": 0, "default": 20},
+                "inward": {"type": "boolean", "default": False}, "unit": {"type": "string", "enum": ["mm", "inch", "m", "cm"]}},
+                "required": ["action"], "additionalProperties": False}),
+        Tool(
+            name="mold",
+            description=("Mold tools on a part (scale_body for shrinkage first): action 'parting_line' (pull = plane or "
+                         "face giving the draw direction, edges = the parting edge loop); 'shutoff' closes through-holes "
+                         "(edges = hole loops, or none for automatic); 'parting_surface' radiates from the parting line "
+                         "(distance); 'tooling_split' makes core and cavity blocks from a sketch rectangle on a plane at the "
+                         "parting surface (distance = block depth up, distance2 = down)."),
+            inputSchema={"type": "object", "properties": {
+                "action": {"type": "string", "enum": ["parting_line", "shutoff", "parting_surface", "tooling_split"]},
+                "pull": _MODEL_REF, "edges": {"type": "array", "items": _MODEL_REF, "minItems": 1, "description": _MODEL_REF_HINT}, "sketch": {"type": "string"},
+                "distance": {"type": "number", "exclusiveMinimum": 0, "default": 10},
+                "distance2": {"type": "number", "exclusiveMinimum": 0}, "angle": {"type": "number", "default": 0},
+                "reverse": {"type": "boolean", "default": False}, "unit": {"type": "string", "enum": ["mm", "inch", "m", "cm"]}},
+                "required": ["action"], "additionalProperties": False}),
+        Tool(
             name="create_reference_plane",
             description=("Create a reference plane. mode 'offset': parallel to a plane/planar face at distance (flip for "
                          "the other side); 'angle': through an edge/axis (2nd reference) at angle degrees to a plane/face "

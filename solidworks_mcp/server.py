@@ -1120,6 +1120,13 @@ _TOOL_HANDLERS: Dict[str, Callable[[dict], Dict[str, Any]]] = {
                      'distance', ('angle', 360.0), 'thickness', ('side', 'one'), ('both_directions', False),
                      ('reverse', False), ('form_solid', False), ('merge', True), ('closed', False), ('linear', False),
                      'unit'),
+    'sheet_metal_edit': _auto('sheet_metal_edit', 'action', 'edges', 'faces', 'sketch', 'face', ('hem_type', 'closed'),
+                              ('position', 'inside'), ('length', 10.0), ('gap', 0.5), ('angle', 90.0), 'radius',
+                              ('offset', 10.0), 'thickness', ('reverse', False), 'unit'),
+    'weldment': _auto('weldment', 'action', 'sketch', 'segments', ('standard', 'iso'), 'type', 'size', ('angle', 0.0),
+                      ('corner', 'miter'), 'bodies', 'faces', ('thickness', 5.0), ('depth', 20.0), ('inward', False), 'unit'),
+    'mold': _auto('mold', 'action', 'pull', 'edges', 'sketch', ('distance', 10.0), 'distance2', ('angle', 0.0),
+                  ('reverse', False), 'unit'),
     'face_edit': _auto('face_edit', 'action', 'faces', 'distance', 'translate', ('patch', 'patch'), ('reverse', False), 'unit'),
     'sketch_edit': _auto('sketch_edit', 'action', 'entities', 'model_entities', 'radius', 'distance', 'distance2',
                          'angle', ('chamfer_type', 'equal_distance'), ('both_directions', False), ('chain', True),
@@ -1235,6 +1242,7 @@ def _dispatch_dialog_tool(name: str, arguments: dict) -> Dict[str, Any]:
 _PART_MUTATING_TOOLS = {
     "extrude_sketch",
     "loft", "sweep", "rib", "draft", "cosmetic_thread", "body_edit", "wrap", "face_edit", "surface",
+    "sheet_metal_edit", "weldment", "mold",
     "scale_body",
     "sweep_tube",
     "combine_bodies",
@@ -2310,7 +2318,16 @@ def _close_sketch_handler() -> Dict:
         except Exception:
             pass
         
+        sketch_name = None
         if had_active:
+            # Name of the sketch being closed: loft/sweep/rib/surface/weldment take sketch names, and the
+            # numbering differs per part (sheet-metal parts add their own sketches).
+            try:
+                sk_now = get_attr_or_call(doc.SketchManager, "ActiveSketch")
+                feat = sw_automation._sketch_feature(doc, sk_now) if sk_now is not None else None
+                sketch_name = str(get_attr_or_call(feat, "Name")) if feat is not None else None
+            except Exception:
+                sketch_name = None
             try:
                 doc.InsertSketch2(True)
             except Exception:
@@ -2343,10 +2360,10 @@ def _close_sketch_handler() -> Dict:
 
             return {
                 "success": True,
-                "message": "Sketch closed successfully",
+                "message": "Sketch closed successfully" + (f": {sketch_name}" if sketch_name else ""),
                 "error_code": 0,
                 "error_name": "swSuccess",
-                "data": {"had_active_sketch": True, "action": "closed"}
+                "data": {"had_active_sketch": True, "action": "closed", "sketch_name": sketch_name}
             }
         else:
             return {
