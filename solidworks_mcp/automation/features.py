@@ -1178,7 +1178,7 @@ class FeatureOperations:
         is_mate: bool = False,
     ) -> Dict:
         """
-        Set a dimension's value using SystemValue conventions (meters for linear, radians for angular).
+        Set a dimension's value. `value` is in document units (mm / deg) unless `units` is given (MCP-092).
         Sets configuration scope explicitly via swSetValueInConfiguration_e (default: single configuration).
         Rebuilds document, checks for failing features, and rolls back on failure.
         Post-conditions: verifies value read-back and volume/bbox change.
@@ -1610,6 +1610,87 @@ class FeatureOperations:
         return self._result(True, f"{len(names)} body/bodies of '{name}' {verb}: {names}", SwErrors.swSuccess,
                             {"feature": name, "type": type_name, "bodies": names, "hidden": hide})
 
+    def _set_folder_suppression(self, doc, folder, name: str, suppress: bool, config_scope: int, dtype: str) -> Dict:
+        """Suppress / unsuppress every member of a feature-tree folder (MCP-091)."""
+        try:
+            spec = get_attr_or_call(folder, "GetSpecificFeature2")
+            members = list(get_attr_or_call(spec, "GetFeatures") or [])
+        except Exception as e:
+            return self._result(False, f"Cannot read the members of folder '{name}': {e}", SwErrors.swFeatureError)
+        if not members:
+            return self._result(False, f"Folder '{name}' is empty", SwErrors.swFeatureError)
+        comps, feats = [], []
+        for m in members:
+            if dtype == "Assembly" and str(get_attr_or_call(m, "GetTypeName2") or "") == "Reference":
+                comp = get_attr_or_call(m, "GetSpecificFeature2")
+                if comp is not None:
+                    # Feature.SetSuppression2 on a component's feature returns True and changes nothing;
+                    # Component2.SetSuppression2 does it (0 = suppressed, 2 = resolved).
+                    comp.SetSuppression2(0 if suppress else 2)
+                    comps.append((str(get_attr_or_call(m, "Name")), comp))
+                    continue
+            m.SetSuppression2(0 if suppress else 1, config_scope, None)
+            feats.append((str(get_attr_or_call(m, "Name")), m))
+        get_attr_or_call(doc, "EditRebuild3")
+        wrong = []
+        for n, comp in comps:
+            st = getattr(comp, "GetSuppression2", None)
+            st = st() if callable(st) else st
+            if st is None:
+                st = get_attr_or_call(comp, "GetSuppression")
+            if (int(st) == 0) != suppress:
+                wrong.append(n)
+        for n, f in feats:
+            chk = doc.FeatureByName(n)
+            if chk is None:
+                continue
+            r = chk.IsSuppressed2(config_scope, None)
+            is_s = r[0] if isinstance(r, (list, tuple)) else bool(r)
+            if bool(is_s) != suppress:
+                wrong.append(n)
+        verb = "suppressed" if suppress else "unsuppressed"
+        n_cfg = 1
+        try:
+            n_cfg = int(get_attr_or_call(doc, "GetConfigurationCount") or 1)
+        except Exception:
+            pass
+        data = {"folder": name, "members": len(members), "components": len(comps), "features": len(feats),
+                "not_changed": wrong}
+        note = ""
+        if comps and n_cfg > 1:
+            note = f" Components change in the active configuration only ({n_cfg} configurations)."
+        if wrong:
+            return self._result(False, f"Folder '{name}': {len(wrong)} of {len(members)} members were not {verb}: "
+                                f"{', '.join(wrong[:10])}", SwErrors.swFeatureError, data)
+        return self._result(True, f"Folder '{name}': all {len(members)} members {verb} "
+                            f"({len(comps)} components, {len(feats)} features).{note}", SwErrors.swSuccess, data)
+
+    def _reorder_component(self, doc, feat, tgt_feat, name: str, tgt_name: str, loc: str) -> Dict:
+        """Move an assembly component in the tree with IAssemblyDoc.ReorderComponents (MCP-093)."""
+        import pythoncom
+        import win32com.client
+        comp = get_attr_or_call(feat, "GetSpecificFeature2")
+        tgt_type = str(get_attr_or_call(tgt_feat, "GetTypeName2") or "")
+        # swReorderComponentsWhere_e: 1 After, 2 Before, 3 LastInFolder, 4 FirstInFolder
+        if loc == "into_folder":
+            if tgt_type != "FtrFolder":
+                return self._result(False, f"'{tgt_name}' is not a folder (type {tgt_type}); 'into_folder' needs a "
+                                    "folder as target_feature", SwErrors.swInvalidInput)
+            where, target_obj = 3, tgt_feat
+        else:
+            where = 2 if loc in ("before", "to_top") else 1
+            target_obj = get_attr_or_call(tgt_feat, "GetSpecificFeature2") if tgt_type == "Reference" else tgt_feat
+        arr = win32com.client.VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_DISPATCH, [comp])
+        ok = bool(doc.ReorderComponents(arr, target_obj, where))
+        if ok and where == 3:
+            members = get_attr_or_call(get_attr_or_call(tgt_feat, "GetSpecificFeature2"), "GetFeatures") or []
+            ok = any(str(get_attr_or_call(m, "Name")) == name for m in members)
+        if not ok:
+            return self._result(False, f"ReorderComponents could not move component '{name}' "
+                                f"{'into folder' if where == 3 else loc} '{tgt_name}'", SwErrors.swFeatureError)
+        return self._result(True, f"Moved component '{name}' {'into folder' if where == 3 else loc} '{tgt_name}'",
+                            SwErrors.swSuccess, {"feature": name, "target_feature": tgt_name, "location": loc})
+
     def _set_component_suppression(self, doc, name: str, suppress: bool, config_scope: int = 1) -> Optional[Dict]:
         """Suppress / resolve an assembly component by name or path (MCP-063).
 
@@ -1749,6 +1830,13 @@ class FeatureOperations:
                     f"Feature '{target_feat_name}' not found in active document",
                     SwErrors.swFeatureError,
                 )
+
+            if action_clean in ("suppress", "unsuppress") and feat is not None and \
+                    str(get_attr_or_call(feat, "GetTypeName2") or "") == "FtrFolder":
+                # A tree folder has no suppression state of its own: SetSuppression2 on it is a no-op and
+                # its members stay as they were (MCP-091). Change every member instead.
+                return self._set_folder_suppression(doc, feat, target_feat_name, action_clean == "suppress",
+                                                    int(config_scope or 1), dtype)
 
             if action_clean in ("hide", "show"):
                 # In an assembly a component name hides/shows the whole component (MCP-033), at any
@@ -1928,6 +2016,15 @@ class FeatureOperations:
                 tgt_feat = doc.FeatureByName(tgt_name)
                 if not tgt_feat:
                     return self._result(False, f"Target feature '{tgt_name}' not found", SwErrors.swFeatureError)
+
+                if dtype == "Assembly" and str(get_attr_or_call(feat, "GetTypeName2") or "") == "Reference":
+                    # Components are not moved by ReorderFeature ("geometric dependency" failure); the assembly
+                    # call is ReorderComponents, which also puts them into a folder (MCP-093).
+                    return self._reorder_component(doc, feat, tgt_feat, target_feat_name, tgt_name,
+                                                   str(move_location).strip().lower())
+                if str(move_location).strip().lower() == "into_folder":
+                    return self._result(False, "move_location 'into_folder' moves assembly components; in a part "
+                                        "use 'before'/'after' a feature inside the folder", SwErrors.swInvalidInput)
 
                 loc_map = {
                     "to_end": 1,    # swMoveToEnd

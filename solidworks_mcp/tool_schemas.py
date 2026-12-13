@@ -526,13 +526,13 @@ def _build_tools() -> List[Tool]:
         ),
         Tool(
             name="set_dimension",
-            description="Set a dimension value using SystemValue conventions (meters for linear, radians for angular). Supports explicit configuration scope, rebuild, error check, and rollback.",
+            description="Set a dimension value. `value` is in the document's units (mm or deg in an MMGS part) unless `units` says otherwise ('mm', 'in', 'm', 'deg', 'rad'); e.g. a 46° mate angle is value 46 or value 0.8029 with units 'rad' (MCP-092). Supports explicit configuration scope, rebuild, error check, and rollback.",
             inputSchema={
                 "type": "object",
                 "properties": {
                     "name": {"type": "string", "description": "Full name of the dimension, e.g. 'D1@Sketch1' or 'D1@Boss-Extrude1'"},
-                    "value": {"type": "number", "description": "Target numeric value"},
-                    "units": {"type": "string", "description": "Optional unit string ('mm', 'in', 'deg', 'rad', etc.)"},
+                    "value": {"type": "number", "description": "Target value, in document units (mm / deg) unless units is given"},
+                    "units": {"type": "string", "description": "Unit of value: 'mm', 'in', 'm', 'deg', 'rad'. Omitted = document units"},
                     "config_scope": {
                         "type": "string",
                         "enum": ["this_configuration", "all_configurations", "specific_configurations"],
@@ -550,7 +550,10 @@ def _build_tools() -> List[Tool]:
                 "(visibility of reference geometry such as planes, axes and sketches, of a solid body feature, or, in "
                 "an assembly, of a whole component given by its name such as 'bracket-1'). In an assembly, "
                 "suppress/unsuppress also take a component name or path ('Sub-1/Part-1', as list_components shows "
-                "it) and change it in the active configuration."
+                "it) and change it in the active configuration. Suppress/unsuppress of a tree folder (e.g. 'Fasteners') "
+                "changes every component or feature inside it (MCP-091). In an assembly, reorder moves components with "
+                "ReorderComponents: move_location 'into_folder' puts feature_name (a component) last inside the folder "
+                "target_feature (MCP-093)."
             ),
             inputSchema={
                 "type": "object",
@@ -565,9 +568,9 @@ def _build_tools() -> List[Tool]:
                     "target_feature": {"type": "string", "description": "Target feature name for 'reorder' action"},
                     "move_location": {
                         "type": "string",
-                        "enum": ["before", "after", "to_top", "to_end"],
+                        "enum": ["before", "after", "to_top", "to_end", "into_folder"],
                         "default": "after",
-                        "description": "Relative placement for 'reorder' action"
+                        "description": "Relative placement for 'reorder' action; 'into_folder' = last inside the folder named by target_feature (assembly components)"
                     },
                     "delete_absorbed": {
                         "type": "boolean",

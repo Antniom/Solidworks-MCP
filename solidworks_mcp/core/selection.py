@@ -291,6 +291,68 @@ class DeclarativeSelectionResolver:
                 error=f"Feature selection exception: {e}",
             )
 
+    @staticmethod
+    def _face_point_distance(face: Any, xm: float, ym: float, zm: float) -> float:
+        fn = getattr(face, "GetClosestPointOn", None)
+        r = fn(xm, ym, zm) if callable(fn) else None
+        if not r or len(r) < 3:
+            return float("inf")
+        return ((r[0] - xm) ** 2 + (r[1] - ym) ** 2 + (r[2] - zm) ** 2) ** 0.5
+
+    @classmethod
+    def _verify_face_at_point(cls, doc: Any, xm: float, ym: float, zm: float, target: SelectionTarget):
+        """Return a SelectionResult if the ray-picked face had to be replaced (or the pick must fail),
+        None when the picked face already contains the point or the check does not apply (MCP-094)."""
+        tol = 1e-5  # 0.01 mm
+        try:
+            gb = getattr(doc, "GetBodies2", None)
+            bodies = gb(0, False) if callable(gb) else None
+        except Exception:
+            bodies = None
+        if not bodies:
+            return None  # assemblies / drawings: no part bodies to check against
+        try:
+            sm = doc.SelectionManager
+            n = int(sm.GetSelectedObjectCount2(-1))
+            picked = sm.GetSelectedObject6(n, -1) if n else None
+        except Exception:
+            return None
+        if picked is not None and cls._face_point_distance(picked, xm, ym, zm) <= tol:
+            return None
+        best, best_d = None, float("inf")
+        for body in bodies:
+            gf = getattr(body, "GetFaces", None)
+            faces = gf() if callable(gf) else gf
+            for f in faces or ():
+                d = cls._face_point_distance(f, xm, ym, zm)
+                if d < best_d:
+                    best, best_d = f, d
+        picked_d = cls._face_point_distance(picked, xm, ym, zm) if picked is not None else float("inf")
+        try:
+            sm.DeSelect2(n, -1)
+        except Exception:
+            pass
+        if best is None or best_d > tol:
+            return SelectionResult(
+                success=False,
+                target_type=target.target_type,
+                point_m=[xm, ym, zm],
+                error=(f"No face passes through ({xm*1000:.2f}, {ym*1000:.2f}, {zm*1000:.2f}) mm: the nearest is "
+                       f"{best_d*1000:.3f} mm away (the view ray hit a face {picked_d*1000:.3f} mm away). "
+                       "Give a point on the face, e.g. from list_topology."),
+            )
+        if not best.Select2(target.append, target.mark):
+            return SelectionResult(success=False, target_type=target.target_type, point_m=[xm, ym, zm],
+                                   error="The face through the point was found but could not be selected")
+        return SelectionResult(
+            success=True,
+            target_type=target.target_type,
+            point_m=[xm, ym, zm],
+            mark=target.mark,
+            message=(f"Selected the face through ({xm*1000:.2f}, {ym*1000:.2f}, {zm*1000:.2f}) mm (the view ray first "
+                     f"hit another face {picked_d*1000:.2f} mm away)"),
+        )
+
     @classmethod
     def _select_by_point(
         cls,
@@ -319,6 +381,13 @@ class DeclarativeSelectionResolver:
             ok = doc.Extension.SelectByID2(
                 "", type_str, xm, ym, zm, target.append, target.mark, null_callout, 0
             )
+            if ok and type_str == "FACE":
+                # SelectByID2 picks along the view ray: a face hidden behind another one (a bottom face seen
+                # from above) loses to the face in front, which can be far from the point (MCP-094). In a part,
+                # check that the picked face passes through the point and otherwise take the face that does.
+                fixed = cls._verify_face_at_point(doc, xm, ym, zm, target)
+                if fixed is not None:
+                    return fixed
             if ok:
                 return SelectionResult(
                     success=True,
