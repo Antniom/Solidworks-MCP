@@ -251,3 +251,16 @@ runner is unavailable, use the other modes.
 Wrap them in `transaction {"action": "begin"}` … `{"action": "commit"}`. On failure call
 `{"action": "abort"}` and read the result: `success: false` means the model was not fully restored and must
 be inspected. See `solidworks-diagnostics`.
+
+## Life cycle assessment (Sustainability)
+
+`sustainability` runs SOLIDWORKS Sustainability on the active part. Assess one part at a time: open, assess, save,
+close, then open the next. SolidWorks crashed when a second document was opened after an assessment.
+
+1. `{"action": "list_options", "material_class": "Plastics"}`: material names, their processes and default energy use.
+2. `{"action": "set_inputs", "inputs": {...}}`: only the values to change. Read `refused` (not accepted, e.g.
+   recycled content on most materials) and `changed_as_side_effect` in the result.
+3. `{"action": "results"}`: recalculated impacts per life cycle stage. `{"action": "save_report"}`: docx needs Word closed.
+
+Compare variants with the same regions, transport, end of life and durations. Say which materials are stand-ins
+(PLA and PETG are not in the database) and that its data is from 2014.

@@ -1,0 +1,41 @@
+Output from SolidWorks Sustainability
+Date: ,12/21/2026
+Time: ,6 : 17 PM
+SolidWorks Model: ,C:\parts\lca_test_block.SLDPRT
+
+---------- Results for this part ----------
+
+ ,Carbon Footprint (kg CO2) ,Energy Consumption (MJ) ,Air Acidification (kg SO2) ,Water Eutrophication (kg PO4)
+Material ,0.811774 ,9.87772 ,0.00382685 ,0.000160661
+Manufacturing ,0.0386657 ,0.736662 ,0.000258224 ,9.40824e-06
+Use ,0 ,0 ,0 ,0
+End Of Life ,0.0635278 ,0.0542857 ,5.37245e-05 ,1.11141e-05
+Transportation ,0.00607325 ,0.0898158 ,2.8262e-05 ,6.41372e-06
+
+Total ,0.920041 ,10.7585 ,0.00416706 ,0.000187597 ,
+
+---------- Inputs to Sustainability Analysis ----------
+
+-- Input -- ,-- Value -- , -- Unit --
+
+Material Class ,Aluminium Alloys
+Material Name ,356.0-T6 Permanent Mold cast (SS)
+Material Recycled Content (%) ,70 ,%
+Part Weight ,Weight: ,  160.80 g
+Built to Last ,10 ,Year
+Duration of Use ,10 ,Year
+Manufacturing Region ,Europe
+Manufacturing Process ,Milled
+Manufacturing Electricity ,0.00 ,kWh/g
+Manufacturing Natural Gas ,0.00 ,BTU/g
+Scrap Rate ,9.9 ,%
+Paint ,No paint
+Surface Area ,Surface ,Area: 15200.00 mm^2
+Use Region ,Europe
+Rail Transportation ,0 ,km
+Truck Transportation ,800 ,km
+Ship Transportation ,0 ,km
+Plane Transportation ,0 ,km
+Percent Recycled ,50 ,N/A
+Percent Incinerated ,30 ,N/A
+Percent Landfill ,20 ,N/A

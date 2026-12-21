@@ -1247,6 +1247,59 @@ def _build_tools() -> List[Tool]:
             }
         ),
         Tool(
+            name="sustainability",
+            description=("Life cycle assessment (SOLIDWORKS Sustainability) of the active part, which must be saved and the "
+                         "only open document. 'status'; 'list_options' (classes, regions; material_class or query lists "
+                         "materials with their processes and default energy use); 'get_inputs'; 'set_inputs' (inputs: only "
+                         "the ones to change; checked, read back, returns the new results; a new material or process "
+                         "resets energy, scrap and recycled content to its defaults, a new region resets transport, unless "
+                         "given in the same call); 'results' (recalculates; carbon, energy, air acidification and water eutrophication "
+                         "per life cycle stage); 'save_report' (filepath .docx - Word must be closed -, .csv or .xml). "
+                         "Energy use is per kg of part, whatever the document units. Inputs are stored in the part: save it. "
+                         "For several parts, save and close each one before opening the next: SolidWorks crashed when a second "
+                         "document was opened after an assessment."),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "action": {"type": "string", "enum": ["status", "list_options", "get_inputs", "set_inputs", "results", "save_report"]},
+                    "inputs": {
+                        "type": "object",
+                        "description": "set_inputs: the values to change",
+                        "properties": {
+                            "material_class": {"type": "string", "description": "e.g. 'Plastics'; only needed when the name is in several classes"},
+                            "material_name": {"type": "string", "description": "As in list_options, e.g. 'ABS'. Does not change the part's SolidWorks material (set_material)"},
+                            "recycled_content_pct": {"type": "number", "minimum": 0, "maximum": 100, "description": "Only some materials allow it"},
+                            "process": {"type": "string", "description": "e.g. 'injection_mold', 'extrusion', 'milled', 'sheet'; must exist for the material"},
+                            "manufacturing_region": {"type": "string", "enum": ["north_america", "europe", "asia", "japan", "south_america", "australia", "india"]},
+                            "electricity_kwh_per_kg": {"type": "number", "minimum": 0},
+                            "natural_gas_btu_per_kg": {"type": "number", "minimum": 0},
+                            "scrap_rate_pct": {"type": "number", "minimum": 0, "maximum": 100},
+                            "paint": {"type": "string", "enum": ["none", "water_based", "solvent_based"]},
+                            "built_to_last": {"type": "number", "exclusiveMinimum": 0, "description": "Life of the part"},
+                            "built_to_last_unit": {"type": "string", "enum": ["year", "month", "day", "hour"]},
+                            "duration_of_use": {"type": "number", "exclusiveMinimum": 0, "description": "Assessed period; duration_of_use / built_to_last = number of parts counted"},
+                            "duration_of_use_unit": {"type": "string", "enum": ["year", "month", "day", "hour"]},
+                            "use_region": {"type": "string", "enum": ["north_america", "europe", "asia", "japan", "south_america", "australia", "india"]},
+                            "transport_km": {"type": "object", "description": "Omitted modes are 0",
+                                             "properties": {m: {"type": "number", "minimum": 0} for m in ("train", "truck", "boat", "plane")},
+                                             "additionalProperties": False},
+                            "end_of_life_pct": {"type": "object", "description": "Must add up to 100; omitted ones are 0",
+                                                "properties": {m: {"type": "number", "minimum": 0, "maximum": 100} for m in ("recycled", "incinerated", "landfill")},
+                                                "additionalProperties": False}
+                        },
+                        "additionalProperties": False
+                    },
+                    "material_class": {"type": "string", "description": "list_options: materials of this class"},
+                    "query": {"type": "string", "description": "list_options: materials whose name contains this"},
+                    "filepath": {"type": "string", "description": "save_report: file to write; the extension sets the type"},
+                    "report_type": {"type": "string", "enum": ["docx", "csv", "xml"], "default": "docx", "description": "save_report: used when filepath has no extension"},
+                    "overwrite": {"type": "boolean", "default": False}
+                },
+                "required": ["action"],
+                "additionalProperties": False
+            }
+        ),
+        Tool(
             name="create_reference_plane",
             description=("Create a reference plane. mode 'offset': parallel to a plane/planar face at distance (flip for "
                          "the other side); 'angle': through an edge/axis (2nd reference) at angle degrees to a plane/face "

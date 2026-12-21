@@ -1143,6 +1143,8 @@ _TOOL_HANDLERS: Dict[str, Callable[[dict], Dict[str, Any]]] = {
     'motion_study': _auto('motion_study', 'action', 'name', ('study_type', 'animation'), 'duration', ('motor', 'rotary'),
                           'location', 'direction', 'relative_to', 'speed', ('axis', 'y'), ('revolutions', 1),
                           ('frame_count', 24), 'filepath', 'time', 'unit'),
+    'sustainability': _auto('sustainability', 'action', 'inputs', 'material_class', 'query', 'filepath',
+                            ('report_type', 'docx'), ('overwrite', False)),
     'face_edit': _auto('face_edit', 'action', 'faces', 'distance', 'translate', ('patch', 'patch'), ('reverse', False), 'unit'),
     'sketch_edit': _auto('sketch_edit', 'action', 'entities', 'model_entities', 'radius', 'distance', 'distance2',
                          'angle', ('chamfer_type', 'equal_distance'), ('both_directions', False), ('chain', True),
@@ -1418,6 +1420,7 @@ _REBUILD_HEAVY_TOOLS = frozenset({
     "loft", "sweep", "rib", "draft", "cosmetic_thread", "thread", "body_edit", "curve", "wrap", "face_edit", "surface",
     "sheet_metal_edit", "weldment", "mold", "assembly_edit", "advanced_mate", "evaluate", "fea_setup",
     "drawing_annotate", "sketch_edit",
+    "sustainability",  # recalculates through the GaBi engine, once or twice per call
 })
 
 

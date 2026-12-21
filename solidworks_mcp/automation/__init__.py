@@ -34,6 +34,7 @@ from .assembly_tools import AssemblyToolOperations
 from .drawing_tools import DrawingToolOperations
 from .fea_extras import FeaExtraOperations
 from .motion_tools import MotionToolOperations
+from .sustainability import SustainabilityOperations
 
 
 class SolidWorksAutomation(_BaseAutomation, DocumentOperations,
@@ -46,7 +47,7 @@ class SolidWorksAutomation(_BaseAutomation, DocumentOperations,
                            SurfaceOperations, FabricationOperations,
                            EvaluateOperations, AssemblyToolOperations,
                            DrawingToolOperations, FeaExtraOperations,
-                           MotionToolOperations):
+                           MotionToolOperations, SustainabilityOperations):
     """
     Complete SolidWorks automation class
     
