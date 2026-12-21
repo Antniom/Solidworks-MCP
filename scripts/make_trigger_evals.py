@@ -154,6 +154,26 @@ SETS = {
             "write a python script that renames all .sldprt files in a folder to lowercase",
         ],
     },
+    "solidworks-sustainability": {
+        "positive": [
+            "what is the carbon footprint of this part in ABS compared with aluminium?",
+            "run an LCA on the motor bracket",
+            "save the SolidWorks sustainability report for this housing",
+            "which material has the lowest environmental impact for this cover",
+            "análise do ciclo de vida da peça, com transporte de 500 km por camião",
+            "qual é a pegada de carbono desta peça em aço inox",
+            "compare baseline and optimised design for energy use over the life cycle",
+            "set the end of life to 40 % recycled and give me the impacts",
+        ],
+        "negative": [
+            "set the material of this part to ABS",
+            "will this bracket hold 500 N hanging from the end?",
+            "check this housing for injection moulding draft",
+            "what is the mass of the active part",
+            "write a policy about recycling in our office",
+            "carbon steel shaft 20 mm diameter, 100 mm long",
+        ],
+    },
     "solidworks-dfm": {
         "positive": [
             "can this pocketed part be machined on a 3-axis mill with a 6 mm cutter?",

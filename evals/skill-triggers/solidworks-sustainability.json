@@ -1,0 +1,74 @@
+[
+  {
+    "query": "what is the carbon footprint of this part in ABS compared with aluminium?",
+    "should_trigger": true
+  },
+  {
+    "query": "run an LCA on the motor bracket",
+    "should_trigger": true
+  },
+  {
+    "query": "save the SolidWorks sustainability report for this housing",
+    "should_trigger": true
+  },
+  {
+    "query": "which material has the lowest environmental impact for this cover",
+    "should_trigger": true
+  },
+  {
+    "query": "análise do ciclo de vida da peça, com transporte de 500 km por camião",
+    "should_trigger": true
+  },
+  {
+    "query": "qual é a pegada de carbono desta peça em aço inox",
+    "should_trigger": true
+  },
+  {
+    "query": "compare baseline and optimised design for energy use over the life cycle",
+    "should_trigger": true
+  },
+  {
+    "query": "set the end of life to 40 % recycled and give me the impacts",
+    "should_trigger": true
+  },
+  {
+    "query": "set the material of this part to ABS",
+    "should_trigger": false
+  },
+  {
+    "query": "will this bracket hold 500 N hanging from the end?",
+    "should_trigger": false
+  },
+  {
+    "query": "check this housing for injection moulding draft",
+    "should_trigger": false
+  },
+  {
+    "query": "what is the mass of the active part",
+    "should_trigger": false
+  },
+  {
+    "query": "write a policy about recycling in our office",
+    "should_trigger": false
+  },
+  {
+    "query": "carbon steel shaft 20 mm diameter, 100 mm long",
+    "should_trigger": false
+  },
+  {
+    "query": "write a python script that renames all .sldprt files in a folder to lowercase",
+    "should_trigger": false
+  },
+  {
+    "query": "explain the difference between von Mises and Tresca yield criteria",
+    "should_trigger": false
+  },
+  {
+    "query": "model this bracket in Fusion 360",
+    "should_trigger": false
+  },
+  {
+    "query": "what's the tap drill size for M10x1.5?",
+    "should_trigger": false
+  }
+]

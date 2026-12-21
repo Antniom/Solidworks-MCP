@@ -3,7 +3,7 @@
 Design in SolidWorks by talking to Claude. SolidCADWorks connects Claude to the SolidWorks running on your
 Windows PC, so you can ask for a part, an assembly, a drawing or a stress check and watch it being built.
 
-It bundles a local MCP connector (about 90 SolidWorks tools) with twelve skills that teach Claude standard
+It bundles a local MCP connector (about 90 SolidWorks tools) with eleven skills that teach Claude standard
 mechanical-engineering workflows, plus an interactive studio for adjusting dimensions with sliders.
 
 ## What you can ask for
@@ -19,6 +19,7 @@ mechanical-engineering workflows, plus an interactive studio for adjusting dimen
 | Assemblies | "Insert bracket.sldprt and pin.sldprt and mate the pin into the hole." |
 | Drawings | "Make an A3 drawing with front, top and isometric views and a BOM, then export a PDF." |
 | Simulation | "Fix the base, apply 2,000 N to the top face and report the factor of safety." |
+| Sustainability | "What is the carbon footprint of this part in ABS compared with aluminium?" |
 | Manufacturability | "Check this part for CNC milling: pocket radii for a 6 mm tool and wall thickness." |
 | Inspection | "What are the volume, surface area and bounding box of the active part?" |
 
@@ -55,6 +56,7 @@ mechanical-engineering workflows, plus an interactive studio for adjusting dimen
 | `solidworks-assemblies` | Components, mates, kinematics, positional states, interference checks |
 | `solidworks-drawings` | Views, sections, model dimensions, BOM tables, PDF/DXF/DWG export |
 | `solidworks-simulation` | Static FEA: materials, fixtures, loads, mesh, results |
+| `solidworks-sustainability` | Life cycle assessment: inputs, four impacts per stage, variants, reports |
 | `solidworks-dfm` | Design-for-manufacturing rules for CNC, sheet metal, molding and 3D printing |
 | `solidworks-purchased-parts` | Default for fasteners, bearings and other catalogue parts: models their holes and seats, takes standard hardware from the Toolbox if installed, otherwise asks whether to download the parts or model them from the standard |
 | `solidworks-toolbox` | SolidWorks Toolbox hardware (first choice when installed) |
