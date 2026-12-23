@@ -1949,6 +1949,7 @@ def _build_tools() -> List[Tool]:
                     "run": {"type": "boolean", "default": True, "description": "false = mesh only, report element/node counts"},
                     "result_folder": {"type": "string", "description": "Solver scratch/result folder (GBs on big models); default: the study setting (model folder)"},
                     "save_after": {"type": "boolean", "description": "Save the model after a successful solve so results stay linked if SolidWorks closes (default true)"},
+                    "large_displacement": {"type": "boolean", "description": "Static studies: solve in load steps for parts that really bend a lot (slower). Only with supports that hold every body. Omit to keep the study's setting"},
                     "study_name": {"type": "string", "description": "Optional study name"}
                 },
                 "required": []

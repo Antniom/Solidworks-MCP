@@ -37,6 +37,21 @@ falls back to a force normal to the face. Pressure always acts normal to the fac
 
 Fixture types: `fixed` (all DOF), `immovable` (translations only), `roller`, `hinge`, `symmetric`.
 
+## Popups during a solve
+
+The solver can stop and ask. The call then returns `swModalDialogBlocking` while the solve waits.
+"Excessive displacements detected" means that the model moves more than small-displacement theory allows:
+too few supports, a load that is too large, or a part that really bends that much.
+- **No** finishes with the small-displacement result. Use it to look at the deformed shape, not to report.
+- **Yes** solves again with large displacements. Use it only when the supports are right.
+- **Cancel** stops the solve. Use it when the supports or the load are wrong, then fix them. A second popup, "Failed", follows: press OK.
+
+If you already know that the part bends a lot, pass `"large_displacement": true` to `mesh_and_run_simulation`
+and the question does not come up.
+
+Tell the user which one you chose and why. After `dismiss_dialog`, wait for `inspect_dialogs` to report
+`finished_call` before you read the results.
+
 ## Units and defaults
 
 - `add_study_load` defaults to `load_type: "pressure"` in `N/m^2`. For a force, pass `"load_type": "force"`

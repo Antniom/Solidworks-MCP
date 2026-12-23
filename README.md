@@ -155,7 +155,7 @@ files of that size.
   in a new terminal. On the very first start, wait a minute for the dependency install and reconnect;
   its progress is in `install.log` in the plugin's data folder. Then restart the desktop app or run
   `/mcp` in Claude Code.
-- **"SolidWorks is blocked by a modal dialog"**: ask Claude to inspect and dismiss the dialog, or close it
+- **"SolidWorks is blocked by a modal dialog"** (also shown when the Simulation solver stops to ask something): ask Claude to inspect and dismiss the dialog, or close it
   yourself.
 - **A tool timed out**: ask Claude to check the model before retrying; the operation may still have finished.
 

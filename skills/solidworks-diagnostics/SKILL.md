@@ -21,6 +21,11 @@ worker reset → process cleanup.
 `dismiss_dialog {"action": "Yes"}` clicks a button by label; pass `hwnd` when there are several dialogs.
 Both run outside the COM worker, so they work even while SolidWorks is blocked.
 
+A popup ends the waiting tool call with `swModalDialogBlocking`, with its text and buttons. The interrupted
+call is only paused: answer the popup, don't start the call again, and use `inspect_dialogs` to see when it has
+finished (`waiting_call` / `finished_call`). In Claude Code a hook also wakes you when a popup stays open
+while no call is waiting for it.
+
 Read the dialog text before clicking. "Rebuild now?" is safe to accept. "Save changes?" or "Delete…?" are
 the user's decision: ask them. Don't use `execute_code` to clear a dialog; it waits on the same blocked COM
 thread and hangs.

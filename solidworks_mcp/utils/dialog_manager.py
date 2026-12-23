@@ -92,6 +92,62 @@ def get_sldworks_pids() -> List[int]:
     return pids
 
 
+def _process_table() -> Dict[int, Tuple[int, str]]:
+    """{pid: (parent pid, lower-case exe name)} of every running process."""
+    table: Dict[int, Tuple[int, str]] = {}
+    snapshot = kernel32.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
+    if snapshot == -1:
+        return table
+    try:
+        pe = PROCESSENTRY32()
+        pe.dwSize = ctypes.sizeof(PROCESSENTRY32)
+        ok = kernel32.Process32First(snapshot, ctypes.byref(pe))
+        while ok:
+            table[pe.th32ProcessID] = (pe.th32ParentProcessID, pe.szExeFile.decode("latin-1", errors="ignore").lower())
+            ok = kernel32.Process32Next(snapshot, ctypes.byref(pe))
+    finally:
+        kernel32.CloseHandle(snapshot)
+    return table
+
+
+def _process_image_path(pid: int) -> str:
+    """Full path of a process's exe, or '' when it cannot be read."""
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return ""
+    try:
+        buf = ctypes.create_unicode_buffer(1024)
+        size = wintypes.DWORD(1024)
+        if kernel32.QueryFullProcessImageNameW(wintypes.HANDLE(handle), 0, buf, ctypes.byref(size)):
+            return buf.value
+        return ""
+    finally:
+        kernel32.CloseHandle(wintypes.HANDLE(handle))
+
+
+def get_helper_pids(target_pid: Optional[int] = None) -> Dict[int, str]:
+    """
+    {pid: exe name} of the programs SolidWorks starts to do its work. Simulation does not solve inside
+    SLDWORKS.exe: measured on SW 2025, SLDWORKS.exe starts cwanalysisproc.exe, which starts star.exe, and
+    star.exe shows the solver window and its questions. Only programs installed with SOLIDWORKS count, so
+    that a Word or Excel started by SolidWorks is never taken for one.
+    """
+    table = _process_table()
+    known = set([target_pid] if target_pid else get_sldworks_pids())
+    helpers: Dict[int, str] = {}
+    grew = True
+    while grew:
+        grew = False
+        for pid, (parent, exe) in table.items():
+            if parent in known and pid not in known:
+                known.add(pid)
+                grew = True
+                if "solidworks" in _process_image_path(pid).lower():
+                    helpers[pid] = exe
+    return helpers
+
+
 def _get_window_text_safe(hwnd: int) -> str:
     """Safely get window text using WM_GETTEXT with timeout to avoid deadlocks."""
     length = wintypes.DWORD()
@@ -467,6 +523,89 @@ def get_main_solidworks_hwnd(target_pid: Optional[int] = None) -> Optional[int]:
     return main_hwnd
 
 
+# Captions of buttons that answer a question. A progress or tool window has none of them.
+_ANSWER_CAPTIONS = {
+    "ok", "yes", "no", "retry", "try again", "abort", "ignore", "continue", "close",
+    "sim", "não", "nao", "repetir", "tentar novamente", "abortar", "ignorar", "continuar", "fechar",
+}
+_ANSWER_IDS = {IDABORT, IDRETRY, IDIGNORE, IDYES, IDNO}
+
+
+def _caption(button: Dict[str, Any]) -> str:
+    return str(button.get("text", "")).replace("&", "").strip().lower()
+
+
+def list_unlocked_prompts(target_pid: Optional[int] = None) -> List[Dict[str, Any]]:
+    """
+    Dialogs that wait for an answer although the SolidWorks main window is still enabled.
+
+    A Simulation solve runs in star.exe, so its questions ("Excessive displacements detected", Yes / No /
+    Cancel) belong to another process and never disable the SolidWorks frame: list_active_dialogs cannot see
+    them, and a solve once waited over an hour behind one (MCP-128, MCP-129).
+
+    A window of a helper program counts when it is a visible, enabled dialog with a button that answers a
+    question. A window of SLDWORKS.exe itself must also have locked its owner or ask yes/no/retry, because
+    SolidWorks has modeless tool windows with an OK or Close button.
+    """
+    main_hwnd = get_main_solidworks_hwnd(target_pid)
+    sw_pids = set([target_pid] if target_pid else get_sldworks_pids())
+    if not sw_pids:
+        return []
+    helpers = get_helper_pids(target_pid)
+    prompts: List[Dict[str, Any]] = []
+
+    def enum_cb(hwnd, _):
+        if hwnd == main_hwnd or not user32.IsWindowVisible(hwnd) or not user32.IsWindowEnabled(hwnd):
+            return True
+        pid = wintypes.DWORD()
+        tid = user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        if pid.value not in sw_pids and pid.value not in helpers:
+            return True
+        cls = _get_window_class_safe(hwnd)
+        if cls != "#32770":
+            return True
+        controls = inspect_child_controls(hwnd)
+        usable = [b for b in controls["buttons"] if b["visible"] and b["enabled"] and _caption(b)]
+        if not any(_caption(b) in _ANSWER_CAPTIONS or b["id"] in _ANSWER_IDS for b in usable):
+            return True
+        if pid.value in sw_pids:
+            owner = user32.GetWindow(hwnd, 4)  # GW_OWNER
+            locked_owner = bool(owner) and not user32.IsWindowEnabled(owner)
+            asks = any(b["id"] in _ANSWER_IDS for b in usable)
+            if not (locked_owner or asks):
+                return True
+        prompts.append({
+            "hwnd": hwnd,
+            "pid": pid.value,
+            "tid": tid,
+            "process": helpers.get(pid.value, "sldworks.exe"),
+            "title": _get_window_text_safe(hwnd),
+            "class": cls,
+            "visible": True,
+            "is_dialog": True,
+            "rect": _get_window_rect_safe(hwnd),
+            "messages": controls["messages"],
+            "buttons": controls["buttons"],
+            "edits": controls["edits"],
+        })
+        return True
+
+    user32.EnumWindows(WNDENUMPROC(enum_cb), 0)
+    return prompts
+
+
+def describe_dialog(dlg: Dict[str, Any]) -> str:
+    """'Title: text [buttons: Yes, No, Cancel]' for error messages and hooks."""
+    title = str(dlg.get("title") or "Untitled dialog")
+    # The Simulation solver puts its question in a read-only edit box; its labels only name a help article.
+    edits = [e.get("text", "") for e in (dlg.get("edits") or []) if e.get("visible", True)]
+    text = " ".join(" ".join(str(m) for m in edits + list(dlg.get("messages") or [])).split())
+    names = [str(b.get("text", "")).replace("&", "").strip() for b in (dlg.get("buttons") or [])
+             if b.get("visible", True)]
+    names = [n for n in names if n]
+    return (f"{title}: {text}" if text else title) + (f" [buttons: {', '.join(names)}]" if names else "")
+
+
 def _is_task_dialog_template(dlg: Dict[str, Any]) -> bool:
     """The untitled placeholder window with template texts and no usable buttons."""
     msgs = " ".join(str(m) for m in (dlg.get("messages") or []))
@@ -482,8 +621,11 @@ def find_blocking_modal_dialog(target_pid: Optional[int] = None) -> Optional[Dic
     A dialog counts as blocking ONLY if:
     1. SolidWorks main window is disabled (IsWindowEnabled == False).
     2. Window is top-level, visible, and belongs to SolidWorks (#32770 or owned popup).
+    Questions that leave the main window enabled (the Simulation solver's) come from list_unlocked_prompts.
     """
     dialogs = list_active_dialogs(target_pid=target_pid)
+    known_hwnds = {d.get("hwnd") for d in dialogs}
+    dialogs += [d for d in list_unlocked_prompts(target_pid) if d["hwnd"] not in known_hwnds]
     candidates = []
     for dlg in dialogs:
         # SolidWorks' own progress windows ("Calculating Interference Detection", rebuild,
@@ -627,7 +769,8 @@ def dismiss_dialog(
         }
 
     controls = inspect_child_controls(hwnd)
-    buttons = controls.get("buttons", [])
+    # Visible buttons first: the solver's "Do you want to restart?" keeps a hidden "Yes" before the real one.
+    buttons = sorted(controls.get("buttons", []), key=lambda b: not (b.get("visible", True) and b.get("enabled", True)))
 
     action_norm = action.strip().lower()
 
@@ -718,7 +861,9 @@ def dismiss_dialog(
             user32.PostMessageW(parent, 0x0111, btn_id, btn_hwnd)
 
         # Fallback 2: Post WM_COMMAND and TDM_CLICK_BUTTON to dialog
-        cmd_id = 7 if "no" in action_norm else (6 if "yes" in action_norm else 1)
+        # The clicked button's own ID: "Cancel" must never be sent as OK.
+        cmd_id = btn_id if btn_id and btn_id > 0 else {"yes": IDYES, "no": IDNO, "cancel": IDCANCEL}.get(
+            action_norm.replace("&", ""), IDOK)
         user32.PostMessageW(hwnd, 0x0111, cmd_id, 0)
         user32.PostMessageW(hwnd, 0x0466, cmd_id, 0)
 

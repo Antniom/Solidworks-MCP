@@ -659,6 +659,7 @@ class SimulationOperations:
         run: bool = True,
         result_folder: Optional[str] = None,
         save_after: bool = True,
+        large_displacement: Optional[bool] = None,
     ) -> Dict[str, Any]:
         """
         Generate finite element mesh and execute the simulation solver.
@@ -668,6 +669,7 @@ class SimulationOperations:
         the study's own setting (the model folder).
         save_after: save the model after a successful solve, so the study stays linked to its results
         if SolidWorks closes (an unsaved study reopens with no results although the .CWR exists, MCP-075).
+        large_displacement: the static study's Large Displacement option; None keeps the study's setting.
 
         Args:
             element_size_mm: Global element size in millimeters
@@ -699,6 +701,18 @@ class SimulationOperations:
                             break
                     except Exception:
                         continue
+            if large_displacement is not None:
+                try:
+                    options = study.StaticStudyOptions
+                    options.LargeDisplacement2 = 1 if large_displacement else 0
+                    applied = bool(options.LargeDisplacement2) == bool(large_displacement)
+                except Exception as ex:
+                    logger.debug(f"LargeDisplacement2: {ex}")
+                    applied = False
+                if not applied:
+                    return self._result(False, "SolidWorks did not accept large_displacement; it exists for static "
+                                               "studies only. Nothing was meshed or solved.", SwErrors.swSimulationError)
+                settings["large_displacement"] = bool(large_displacement)
             mesh_cfg = getattr(study, "Mesh", None)
             if mesh_cfg is not None:
                 mtype = {"standard": 0, "curvature": 1, "blended": 2}.get(str(mesher or "").lower())
@@ -739,6 +753,11 @@ class SimulationOperations:
             solver_ret = getattr(study, "RunAnalysis", -1)
             if solver_ret != 0:
                 return self._result(False, f"Solver returned non-zero code: {solver_ret}", SwErrors.swSimulationError)
+            # RunAnalysis also returns 0 when the solve was cancelled or failed; only the results tell (SW 2025).
+            if getattr(study, "Results", None) is None:
+                return self._result(False, f"The solve of '{study.Name}' ended without results: it was cancelled in a "
+                                           "popup or the solver failed. Check the supports, the load and the mesh.",
+                                    SwErrors.swSimulationError, {"study_name": study.Name, "mesh_settings": settings})
 
             saved = None
             if save_after:

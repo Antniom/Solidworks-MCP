@@ -85,6 +85,11 @@ def find_blocking_modal_dialog() -> Optional[Dict[str, Any]]:
     return None
 
 
+def _describe(dlg: Dict[str, Any]) -> str:
+    from ..utils.dialog_manager import describe_dialog
+    return describe_dialog(dlg)
+
+
 class STAWorker:
     """
     Dedicated background worker thread running inside an STA COM apartment.
@@ -102,6 +107,7 @@ class STAWorker:
         self._current_op: Optional[Dict[str, Any]] = None
         self._abandoned_call: Optional[Dict[str, Any]] = None
         self._op_lock = threading.Lock()
+        self._late_call: Optional[Dict[str, Any]] = None  # outcome of the last call that finished after being abandoned
 
     def start(self) -> None:
         """Start the STA worker thread if not already running."""
@@ -162,6 +168,7 @@ class STAWorker:
                     continue
 
                 with self._op_lock:
+                    self._late_call = None  # old news once other work starts
                     self._current_op = {
                         "tool": tool_name,
                         "start_time": time.time(),
@@ -174,13 +181,15 @@ class STAWorker:
                 except BaseException as ex:
                     future.set_exception(ex)
                 finally:
-                    was_abandoned = False
+                    abandoned = None
                     if self._queue is my_queue:  # still the live worker (not reset meanwhile)
                         with self._op_lock:
-                            was_abandoned = self._abandoned_call is not None
+                            abandoned = self._abandoned_call
+                            if abandoned is not None:
+                                self._late_call = {"tool": tool_name, "finished_at": time.time(), "future": future}
                             self._current_op = None
                             self._abandoned_call = None
-                    if was_abandoned:
+                    if abandoned is not None:
                         logger.info(f"STA worker completed previously abandoned call '{tool_name}'.")
                     try:
                         my_queue.task_done()
@@ -279,9 +288,7 @@ class STAWorker:
                 dlg = find_blocking_modal_dialog()
                 if dlg:
                     self._mark_abandoned(fut, tool_name, start_time)
-                    title = dlg.get("title", "Modal Dialog")
-                    msgs = dlg.get("messages", [])
-                    details = f"{title}: {' '.join(msgs)}" if msgs else title
+                    details = _describe(dlg)
                     raise SolidWorksModalBlockedException(
                         f"SolidWorks is blocked by a modal dialog: {details}",
                         dlg,
@@ -291,9 +298,8 @@ class STAWorker:
                 self._mark_abandoned(fut, tool_name, start_time)
                 dlg = find_blocking_modal_dialog()
                 if dlg:
-                    title = dlg.get("title", "Modal Dialog")
                     raise SolidWorksModalBlockedException(
-                        f"SolidWorks is blocked by a modal dialog: {title}",
+                        f"SolidWorks is blocked by a modal dialog: {_describe(dlg)}",
                         dlg,
                     )
                 raise TimeoutError(f"STA COM worker call for tool '{tool_name}' timed out after {timeout} seconds.")
@@ -310,17 +316,17 @@ class STAWorker:
         """Asynchronously execute a callable on the STA thread with modal dialog watchdog."""
         fut = self.submit(func, *args, tool_name=tool_name, **kwargs)
         start_time = time.time()
+        next_scan = watchdog_timeout
 
         while not fut.done():
             await asyncio.sleep(0.25)
             elapsed = time.time() - start_time
-            if elapsed >= watchdog_timeout:
+            if elapsed >= next_scan:
+                next_scan = elapsed + 1.0  # a scan walks every window and process: once a second is enough
                 dlg = find_blocking_modal_dialog()
                 if dlg:
                     self._mark_abandoned(fut, tool_name, start_time)
-                    title = dlg.get("title", "Modal Dialog")
-                    msgs = dlg.get("messages", [])
-                    details = f"{title}: {' '.join(msgs)}" if msgs else title
+                    details = _describe(dlg)
                     raise SolidWorksModalBlockedException(
                         f"SolidWorks is blocked by a modal dialog: {details}",
                         dlg,
@@ -330,9 +336,8 @@ class STAWorker:
                 self._mark_abandoned(fut, tool_name, start_time)
                 dlg = find_blocking_modal_dialog()
                 if dlg:
-                    title = dlg.get("title", "Modal Dialog")
                     raise SolidWorksModalBlockedException(
-                        f"SolidWorks is blocked by a modal dialog: {title}",
+                        f"SolidWorks is blocked by a modal dialog: {_describe(dlg)}",
                         dlg,
                     )
                 raise TimeoutError(f"STA COM worker call for tool '{tool_name}' timed out after {timeout} seconds.")
@@ -352,6 +357,29 @@ class STAWorker:
             if self._abandoned_call is None:
                 return None
             return dict(self._abandoned_call)
+
+    def paused_call_report(self) -> Dict[str, Any]:
+        """
+        What became of a call whose caller got a dialog error or a timeout: `waiting_call` while it still
+        runs, `finished_call` with its outcome once it is done. Empty when there is nothing to say.
+        """
+        with self._op_lock:
+            abandoned, late = self._abandoned_call, self._late_call
+        if abandoned is not None:
+            return {"waiting_call": {"tool": abandoned["tool"], "age_s": round(time.time() - abandoned["start_time"], 1)}}
+        if late is None:
+            return {}
+        out: Dict[str, Any] = {"tool": late["tool"], "finished_s_ago": round(time.time() - late["finished_at"], 1)}
+        error = late["future"].exception()
+        if error is not None:
+            out.update(success=False, message=str(error))
+        else:
+            result = late["future"].result()
+            # The server submits a wrapper that returns (result, version, document, thread).
+            result = result[0] if isinstance(result, tuple) and result else result
+            if isinstance(result, dict):
+                out.update(success=result.get("success"), message=result.get("message"))
+        return {"finished_call": out}
 
     @property
     def is_alive(self) -> bool:

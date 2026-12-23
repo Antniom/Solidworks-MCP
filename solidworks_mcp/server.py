@@ -44,6 +44,7 @@ from .constants import SwErrors, SwDocumentTypes
 from .config import get_config
 from .tool_schemas import tool_definitions, validate_tool_arguments, length_unit_arguments
 from .utils import get_solidworks_info
+from .utils.dialog_manager import describe_dialog
 from .core import plugin_updates as _plugin_updates
 from .core import (
     create_envelope,
@@ -1072,7 +1073,7 @@ _TOOL_HANDLERS: Dict[str, Callable[[dict], Dict[str, Any]]] = {
     'set_study_material': _auto('set_study_material', ('material_name', 'AISI 1020'), 'database_path', ('config_name', 'Default')),
     'add_study_fixture': _auto('add_study_fixture', ('fixture_type', 'fixed'), 'direction', 'face_point', 'face_name', 'unit', 'study_name'),
     'add_study_load': _auto('add_study_load', ('load_type', 'pressure'), ('value', 100000.0), ('unit', 'N/m^2'), 'direction', 'face_point', 'face_name', 'coord_unit', 'study_name'),
-    'mesh_and_run_simulation': _auto('mesh_and_run_simulation', ('element_size_mm', 2.0), ('tolerance_mm', 0.1), 'study_name', 'mesher', 'quality', 'min_element_size_mm', 'max_element_size_mm', 'jacobian_check', ('run', True), 'result_folder', ('save_after', True)),
+    'mesh_and_run_simulation': _auto('mesh_and_run_simulation', ('element_size_mm', 2.0), ('tolerance_mm', 0.1), 'study_name', 'mesher', 'quality', 'min_element_size_mm', 'max_element_size_mm', 'jacobian_check', ('run', True), 'result_folder', ('save_after', True), 'large_displacement'),
     'get_simulation_results': _auto('get_simulation_results', 'study_name'),
     'split_faces_at_planes': _auto('split_faces_at_planes', 'cuts', 'bodies'),
     'apply_thermal_zones': _auto('apply_thermal_zones', 'zones', 'default', ('probe_mm', 2.0), ('contact_tol_mm', 0.05), 'exclude_bodies', ('dry_run', False), 'study_name', ('max_samples', 8)),
@@ -1247,7 +1248,17 @@ def _dispatch(name: str, arguments: dict) -> Dict[str, Any]:
 def _dispatch_dialog_tool(name: str, arguments: dict) -> Dict[str, Any]:
     """Execute Win32-only dialog inspection and dismissal independently of STA worker queue."""
     if name == "inspect_dialogs":
-        return sw_automation.inspect_dialogs()
+        result = sw_automation.inspect_dialogs()
+        # After a dialog error the interrupted call keeps running: say whether it is done and how it ended.
+        paused = get_sta_worker().paused_call_report()
+        if paused and isinstance(result.get("data"), dict):
+            result["data"].update(paused)
+            if "waiting_call" in paused:
+                result["message"] += f"; '{paused['waiting_call']['tool']}' is still running"
+            else:
+                call = paused["finished_call"]
+                result["message"] += f"; '{call['tool']}' has finished: {call.get('message')}"
+        return result
     elif name == "dismiss_dialog":
         return sw_automation.dismiss_dialog(
             hwnd=arguments.get("hwnd"),
@@ -1313,11 +1324,8 @@ def _execute_tool_on_sta(name: str, arguments: dict) -> Tuple[Dict[str, Any], Op
     tid = threading.get_ident()
     dlg = find_blocking_modal_dialog()
     if dlg:
-        title = dlg.get("title", "Modal Dialog")
-        msgs = dlg.get("messages", [])
-        details = f"{title}: {' '.join(msgs)}" if msgs else title
         raise SolidWorksModalBlockedException(
-            f"SolidWorks is blocked by modal dialog: {details}",
+            f"SolidWorks is blocked by modal dialog: {describe_dialog(dlg)}",
             dlg,
             dispatched=False,
         )
@@ -1627,7 +1635,9 @@ async def call_tool(
         dispatched = getattr(e, "dispatched", True)
         age_s = round(duration_ms / 1000.0, 2)
         if dispatched:
-            msg = f"{e}. Warning: tool '{name}' was started on the server and may still execute once unblocked. Inspect model/document state before retrying."
+            msg = (f"{e}. Warning: tool '{name}' was started on the server and may still execute once unblocked. "
+                   f"Answer the dialog with dismiss_dialog (hwnd {dlg.get('hwnd')}); '{name}' then carries on, and "
+                   f"inspect_dialogs tells when it is done. Inspect model/document state before retrying.")
         else:
             msg = f"{e}. Tool '{name}' was NOT dispatched to SolidWorks and will not execute."
         err_env = error_envelope(
@@ -1676,12 +1686,16 @@ async def call_tool(
         logger.error(f"Worker busy with abandoned call: {e}")
         abandoned_tool = getattr(e, "abandoned_tool", "")
         age_s = round(getattr(e, "age", 0.0), 2)
+        # The earlier call may be the one that waits: name the popup instead of only "busy".
+        dlg = await asyncio.to_thread(find_blocking_modal_dialog)
+        popup = f" It is waiting for an answer to this popup: {describe_dialog(dlg)} (hwnd {dlg.get('hwnd')}); use dismiss_dialog." if dlg else ""
         err_env = error_envelope(
-            message=f"{e}. The earlier call may still be running; inspect model/document state before retrying.",
+            message=f"{e}.{popup} The earlier call may still be running; inspect model/document state before retrying.",
             error_code=int(SwErrors.swWorkerBusy),
             error_name="swWorkerBusy",
             details={
                 "abandoned_tool": abandoned_tool,
+                "dialog": dlg,
                 "tool": abandoned_tool,
                 "age_s": age_s,
                 "may_still_execute": True,

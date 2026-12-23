@@ -86,10 +86,10 @@ class DiagnosticOperations:
         """
         try:
             dialogs = list_active_dialogs()
-            if not dialogs:
-                blocking = find_blocking_modal_dialog()
-                if blocking:
-                    dialogs = [blocking]
+            # Also covers the solver's questions, which leave the main window enabled.
+            blocking = find_blocking_modal_dialog()
+            if blocking and blocking.get("hwnd") not in {d.get("hwnd") for d in dialogs}:
+                dialogs = [blocking] + dialogs
             return {
                 "success": True,
                 "message": f"Found {len(dialogs)} active SolidWorks dialog(s)",

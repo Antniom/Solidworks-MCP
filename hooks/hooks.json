@@ -1,0 +1,19 @@
+{
+  "description": "Wakes Claude when a SolidWorks or Simulation popup waits for an answer after a long call was started.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "^mcp__.*solidworks__(mesh_and_run_simulation|fea_action|motion_study|execute_code|dismiss_dialog)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cmd",
+            "args": ["/d", "/c", "${CLAUDE_PLUGIN_ROOT}/scripts/popup-watch.cmd"],
+            "asyncRewake": true,
+            "timeout": 14400
+          }
+        ]
+      }
+    ]
+  }
+}
