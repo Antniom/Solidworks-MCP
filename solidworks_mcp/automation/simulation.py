@@ -660,6 +660,7 @@ class SimulationOperations:
         result_folder: Optional[str] = None,
         save_after: bool = True,
         large_displacement: Optional[bool] = None,
+        solver: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Generate finite element mesh and execute the simulation solver.
@@ -669,6 +670,7 @@ class SimulationOperations:
         the study's own setting (the model folder).
         save_after: save the model after a successful solve, so the study stays linked to its results
         if SolidWorks closes (an unsaved study reopens with no results although the .CWR exists, MCP-075).
+        solver: 'automatic' | 'direct' | 'iterative' (FFEPlus, least memory) for a static study; None keeps it.
         large_displacement: the static study's Large Displacement option; None keeps the study's setting.
 
         Args:
@@ -713,6 +715,21 @@ class SimulationOperations:
                     return self._result(False, "SolidWorks did not accept large_displacement; it exists for static "
                                                "studies only. Nothing was meshed or solved.", SwErrors.swSimulationError)
                 settings["large_displacement"] = bool(large_displacement)
+            if solver:
+                code = {"automatic": 0, "direct": 1, "iterative": 2}.get(str(solver).lower())
+                if code is None:
+                    return self._result(False, "solver must be automatic, direct or iterative", SwErrors.swInvalidParameter)
+                try:
+                    options = study.StaticStudyOptions
+                    options.SolverType = code
+                    applied = int(options.SolverType) == code
+                except Exception as ex:
+                    logger.debug(f"SolverType: {ex}")
+                    applied = False
+                if not applied:
+                    return self._result(False, f"SolidWorks did not accept solver '{solver}'; it can be set for static "
+                                               "studies only. Nothing was meshed or solved.", SwErrors.swInvalidParameter)
+                settings["solver"] = str(solver).lower()
             mesh_cfg = getattr(study, "Mesh", None)
             if mesh_cfg is not None:
                 mtype = {"standard": 0, "curvature": 1, "blended": 2}.get(str(mesher or "").lower())

@@ -370,10 +370,74 @@ class Feature3DOperations:
             return self._err(e, "reference geometry")
 
     # ---------------------------------------------------------------- bodies
+    def _intersect_bodies(self, doc, bodies, planes, surfaces, regions, exclude, merge, consume, cap) -> Dict:
+        """Insert > Features > Intersect: solid regions from solids, surfaces and planes that cross."""
+        kinds = {"intersecting": 0, "internal": 1, "both": 2}
+        if str(regions).lower() not in kinds:
+            return self._result(False, f"regions must be one of {list(kinds)}", SwErrors.swInvalidParameter)
+        solids = list(doc.GetBodies2(0, True) or [])
+        bad = [b for b in bodies or [] if b < 1 or b > len(solids)]
+        if bad:
+            return self._result(False, f"body index out of range {bad} (1..{len(solids)})", SwErrors.swInvalidParameter)
+        picks = [("SOLIDBODY", str(get_attr_or_call(solids[b - 1], "Name"))) for b in bodies or []]
+        sheets = {}
+        for sb in list(doc.GetBodies2(1, True) or []):
+            bname = str(get_attr_or_call(sb, "Name"))
+            sheets[bname.lower()] = bname
+            for ft in list(get_attr_or_call(sb, "GetFeatures") or []):
+                sheets.setdefault(str(get_attr_or_call(ft, "Name")).lower(), bname)
+        for s in surfaces or []:
+            if str(s).lower() not in sheets:
+                return self._result(False, f"no surface body '{s}' (surface bodies: {sorted(set(sheets.values()))})",
+                                    SwErrors.swSelectionError)
+            picks.append(("SURFACEBODY", sheets[str(s).lower()]))
+        picks += [("PLANE", str(p)) for p in planes or []]
+        if len(picks) < 2:
+            return self._result(False, "intersect needs at least two of: bodies (1-based solid bodies), surfaces (surface "
+                                       "body or feature names), planes (names)", SwErrors.swInvalidParameter)
+
+        def select():
+            doc.ClearSelection2(True)
+            for i, (kind, name) in enumerate(picks):
+                if not doc.Extension.SelectByID2(name, kind, 0, 0, 0, i > 0, 0, _null_var(), 0):
+                    return self._result(False, f"could not select {kind.lower()} '{name}'", SwErrors.swSelectionError)
+            return None
+
+        found: List[Dict[str, Any]] = []
+        wrong: List[int] = []
+
+        def build():
+            fm = doc.FeatureManager  # one object for both calls: PostIntersect on another one returns nothing
+            res = fm.PreIntersect2(bool(cap), kinds[str(regions).lower()])
+            for b in list(res or []):
+                mp = list(get_attr_or_call(b, "GetMassProperties", 1.0) or [])
+                found.append({"region": len(found) + 1, "volume_mm3": round(mp[3] * 1e9, 3) if len(mp) > 3 else None,
+                              "center_mm": [round(c * 1000.0, 3) for c in mp[:3]]})
+            doc.ClearSelection2(True)
+            wrong.extend(x for x in exclude or [] if x < 1 or x > len(found))
+            skip = [(i + 1) in (exclude or []) for i in range(len(found))]
+            if not found or wrong or all(skip):
+                return None
+            flags = win32com.client.VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_BOOL, skip)
+            return fm.PostIntersect(flags, bool(merge), bool(consume))
+
+        err = select()
+        if err:
+            return err
+        res = self._run_feature(doc, "Intersect", build, "The picked bodies, surfaces and planes must cross and close at "
+                                "least one volume.", {"action": "intersect", "regions": found}, reselect=select)
+        if wrong:
+            return self._result(False, f"exclude {wrong} is out of range: there are {len(found)} regions",
+                                SwErrors.swInvalidParameter, {"regions": found})
+        return res
+
     def body_edit(self, action: str, bodies: Optional[List[int]] = None, tool: Optional[Dict[str, Any]] = None,
-                  unit: Optional[str] = None) -> Dict:
+                  unit: Optional[str] = None, planes: Optional[List[str]] = None, surfaces: Optional[List[str]] = None,
+                  regions: str = "intersecting", exclude: Optional[List[int]] = None, merge: bool = True,
+                  consume: bool = False, cap: bool = False) -> Dict:
         """action delete / keep: bodies are 1-based indexes (list_topology kind=bodies).
-        action split: cut every solid body with `tool` (a plane or planar face)."""
+        action split: cut every solid body with `tool` (a plane or planar face).
+        action intersect: solid regions from bodies, surfaces and planes that cross."""
         try:
             doc, err = self._part_doc()
             if err:
@@ -423,7 +487,9 @@ class Feature3DOperations:
                     return fm.PostSplitBody2(arr, False, origins, paths, "")
                 return self._run_feature(doc, "Split body", build, "The tool must cut through at least one body.",
                                          {"action": "split"})
-            return self._result(False, "action must be delete, keep or split", SwErrors.swInvalidParameter)
+            if action == "intersect":
+                return self._intersect_bodies(doc, bodies, planes, surfaces, regions, exclude, merge, consume, cap)
+            return self._result(False, "action must be delete, keep, split or intersect", SwErrors.swInvalidParameter)
         except Exception as e:
             return self._err(e, "body_edit")
 

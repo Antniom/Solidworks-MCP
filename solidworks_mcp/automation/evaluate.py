@@ -16,7 +16,7 @@ import pythoncom
 import win32com.client
 
 from ..constants import SwErrors
-from ..core.com_compat import com_out, get_attr_or_call, invoke_method
+from ..core.com_compat import com_out, component_suppressed, get_attr_or_call, invoke_method, resolve_lightweight
 
 logger = logging.getLogger(__name__)
 
@@ -211,11 +211,12 @@ class EvaluateOperations:
     def _clearance(self, doc, components: Optional[List[str]], unit: Optional[str]) -> Dict:
         if self.get_document_type(doc) != "Assembly":
             return self._result(False, "clearance needs an assembly", SwErrors.swInvalidDocumentType)
+        resolve_lightweight(doc)
         comps = list(get_attr_or_call(doc, "GetComponents", True) or [])
         if components:
             want = set(components)
             comps = [c for c in comps if str(get_attr_or_call(c, "Name2")) in want]
-        comps = [c for c in comps if not bool(get_attr_or_call(c, "IsSuppressed"))]
+        comps = [c for c in comps if not component_suppressed(c)]
         if len(comps) < 2:
             return self._result(False, "clearance needs at least two (unsuppressed) components", SwErrors.swInvalidParameter)
         if len(comps) > 40:

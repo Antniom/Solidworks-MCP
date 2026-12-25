@@ -539,12 +539,13 @@ class DocumentOperations:
                             SwErrors.swSuccess,
                             {"native_path": native, "created": True, "type": dtype, "child_name_collisions": hits})
 
-    def open_document(self, filepath: str) -> Dict:
+    def open_document(self, filepath: str, load_mode: str = "resolved") -> Dict:
         """
         Open an existing document
         
         Args:
             filepath: Path to SolidWorks file
+            load_mode: 'resolved' or, for an assembly, 'lightweight' (components loaded only as far as needed)
         
         Returns:
             Result dictionary
@@ -601,8 +602,9 @@ class DocumentOperations:
                 }
                 doc_type = type_map.get(ext, SwDocumentTypes.swDocPART)
                 
-                # Open document with silent flag (1 = swOpenDocOptions_Silent)
-                doc, err_val, _warn_val = open_doc6(self._sw_app, filepath, int(doc_type), 1)
+                # 1 = swOpenDocOptions_Silent; 64 + 128 = override the default and load lightweight
+                light = str(load_mode or "").lower() == "lightweight" and ext == ".sldasm"
+                doc, err_val, _warn_val = open_doc6(self._sw_app, filepath, int(doc_type), 1 | (192 if light else 0))
                 if doc is None:
                     # "Failed to open (error 2)" told the caller nothing (Dec 2026 report).
                     return self._result(False, f"Failed to open '{os.path.basename(filepath)}': "

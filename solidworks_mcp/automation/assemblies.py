@@ -10,7 +10,8 @@ from typing import Dict, List, Optional, Any
 
 from ..constants import SwErrors, SwDocumentTypes, SwMateTypes
 from ..core import get_fs_policy, capture_pre_mutation_state, verify_mutation_post_condition
-from ..core.com_compat import get_attr_or_call, byref_int, open_doc6
+from ..core.com_compat import (byref_int, component_suppressed, get_attr_or_call, open_doc6,
+                               resolve_lightweight)
 
 try:
     import win32com.client
@@ -776,6 +777,7 @@ class AssemblyOperations:
                     SwErrors.swInvalidDocumentType,
                 )
 
+            resolve_lightweight(doc)
             # Interference Detection checks only the selected components when anything is selected
             # (a face selection from an earlier `select` limited the check to those parts and it
             # reported 0, MCP-053). Clear the selection so the whole assembly is checked.
@@ -890,8 +892,7 @@ class AssemblyOperations:
                     name = getattr(c, "Name2", "Unknown")
                     path = getattr(c, "GetPathName", None)
                     path_str = path() if callable(path) else (path or "")
-                    is_suppressed = getattr(c, "IsSuppressed", None)
-                    suppressed_val = is_suppressed() if callable(is_suppressed) else bool(is_suppressed)
+                    suppressed_val = component_suppressed(c)
                     is_fixed = getattr(c, "IsFixed", None)
                     fixed_val = is_fixed() if callable(is_fixed) else bool(is_fixed)
 
@@ -1341,7 +1342,7 @@ class AssemblyOperations:
             for c in comps:
                 name = str(getattr(c, "Name2", "Unknown"))
                 is_fixed = bool(get_attr_or_call(c, "IsFixed"))
-                is_supp = bool(get_attr_or_call(c, "IsSuppressed"))
+                is_supp = component_suppressed(c)
                 solving_val = get_attr_or_call(c, "Solving")
                 is_flex = (solving_val == 1)
                 if is_fixed:

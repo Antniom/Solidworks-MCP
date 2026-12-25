@@ -233,7 +233,7 @@ class SketchOperations:
             # Find the face geometrically: the face whose closest point to (x, y, z) is within
             # 0.01 mm. SelectByID2 with a point is a screen pick and missed a point lying exactly
             # on a 1 mm plate's face (MCP-006); prefer planar faces on ties.
-            from ..core.com_compat import get_attr_or_call, inverse_transform_point
+            from ..core.com_compat import component_suppressed, get_attr_or_call, inverse_transform_point
             best, best_d, best_planar, best_comp = None, None, False, None
             # (component name or None, bodies, point in that body's model space). An AssemblyDoc has no
             # GetBodies2: walk the components, whose bodies live in each component's own model space,
@@ -242,7 +242,7 @@ class SketchOperations:
             if self.get_document_type(doc) == "Assembly":
                 for comp in (doc.GetComponents(False) or ()):
                     try:
-                        if get_attr_or_call(comp, "IsSuppressed") or get_attr_or_call(comp, "IsHidden", True):
+                        if component_suppressed(comp) or get_attr_or_call(comp, "IsHidden", True):
                             continue
                         bodies = get_attr_or_call(comp, "GetBodies2", 0)
                         if not bodies:

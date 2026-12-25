@@ -114,6 +114,37 @@ def memory_status(pid: Optional[int]) -> Dict[str, Any]:
     return out
 
 
+# Below this much free RAM Windows starts paging SolidWorks out, and long operations stop finishing in any
+# useful time (3600 s solve, 600 s assembly open and 300 s unsuppress on a 7.5 GB PC, Dec 2026 reports).
+LOW_FREE_SHARE = 0.10
+LOW_FREE_MIN_MB, LOW_FREE_MAX_MB = 700.0, 1500.0
+
+
+def system_memory() -> Dict[str, Any]:
+    """{'total_mb', 'free_mb', 'commit_free_mb', 'low'}: the whole PC, safe to call from any thread."""
+    out: Dict[str, Any] = {"total_mb": None, "free_mb": None, "commit_free_mb": None, "low": False}
+    try:
+        ms = _MEMORYSTATUSEX()
+        ms.dwLength = ctypes.sizeof(ms)
+        if _kernel32().GlobalMemoryStatusEx(ctypes.byref(ms)):
+            total, free = ms.ullTotalPhys / 1048576.0, ms.ullAvailPhys / 1048576.0
+            limit = min(LOW_FREE_MAX_MB, max(LOW_FREE_MIN_MB, LOW_FREE_SHARE * total))
+            out.update({"total_mb": round(total), "free_mb": round(free),
+                        "commit_free_mb": round(ms.ullAvailPageFile / 1048576.0), "low": free < limit})
+    except Exception as ex:
+        logger.debug(f"system_memory failed: {ex}")
+    return out
+
+
+def low_memory_text(mem: Optional[Dict[str, Any]] = None) -> str:
+    """One sentence about the PC being short of memory, or '' when it is not."""
+    mem = mem or system_memory()
+    if not mem.get("low"):
+        return ""
+    return (f"This PC is short of memory: {mem['free_mb']} MB free of {mem['total_mb']} MB RAM. Closing other "
+            "programs, or restart_solidworks after saving (SolidWorks keeps the memory of closed documents), helps.")
+
+
 def wait_for_exit(pid: int, timeout_s: float, terminate: bool) -> str:
     """'exited', 'terminated' or 'still running'."""
     try:

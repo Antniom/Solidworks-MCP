@@ -380,3 +380,22 @@ def accurate_body_volume_m3(doc, body):
         return float(body.GetMassProperties(1.0)[3])
     except Exception:
         return None
+
+
+def component_suppressed(comp: Any) -> bool:
+    """IComponent2.IsSuppressed is also True for a lightweight component, which is in the assembly."""
+    state = get_attr_or_call(comp, "GetSuppression2")
+    if isinstance(state, int) and not isinstance(state, bool):
+        return state == 0  # swComponentSuppressed
+    return bool(get_attr_or_call(comp, "IsSuppressed"))
+
+
+def resolve_lightweight(doc: Any) -> int:
+    """Load lightweight components fully before a check that reads their bodies. -> how many there were."""
+    n = 0
+    for c in list(get_attr_or_call(doc, "GetComponents", False) or []):
+        if get_attr_or_call(c, "GetSuppression2") in (1, 4):  # lightweight, fully lightweight
+            n += 1
+    if n:
+        doc.ResolveAllLightWeightComponents(False)
+    return n

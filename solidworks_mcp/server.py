@@ -48,6 +48,7 @@ from .tool_schemas import tool_definitions, validate_tool_arguments, length_unit
 from .utils import get_solidworks_info
 from .utils.dialog_manager import describe_dialog
 from .core import plugin_updates as _plugin_updates
+from .core.memory_watch import low_memory_text, system_memory
 from .core import (
     create_envelope,
     error_envelope,
@@ -1027,7 +1028,7 @@ _TOOL_HANDLERS: Dict[str, Callable[[dict], Dict[str, Any]]] = {
     # Connection
     'get_capabilities': _get_capabilities,
     'connect_solidworks': _auto('connect', 'pid'),
-    'open_document': _auto('open_document', ('filepath', '')),
+    'open_document': _auto('open_document', ('filepath', ''), ('load_mode', 'resolved')),
     'save_document': _auto('save_document', 'filepath', ('save_referenced', False)),
     'close_document': _auto('close_document', ('save', False)),
     'get_document_info': _auto('get_document_info'),
@@ -1077,7 +1078,7 @@ _TOOL_HANDLERS: Dict[str, Callable[[dict], Dict[str, Any]]] = {
     'set_study_material': _auto('set_study_material', ('material_name', 'AISI 1020'), 'database_path', ('config_name', 'Default')),
     'add_study_fixture': _auto('add_study_fixture', ('fixture_type', 'fixed'), 'direction', 'face_point', 'face_name', 'unit', 'study_name'),
     'add_study_load': _auto('add_study_load', ('load_type', 'pressure'), ('value', 100000.0), ('unit', 'N/m^2'), 'direction', 'face_point', 'face_name', 'coord_unit', 'study_name'),
-    'mesh_and_run_simulation': _auto('mesh_and_run_simulation', ('element_size_mm', 2.0), ('tolerance_mm', 0.1), 'study_name', 'mesher', 'quality', 'min_element_size_mm', 'max_element_size_mm', 'jacobian_check', ('run', True), 'result_folder', ('save_after', True), 'large_displacement'),
+    'mesh_and_run_simulation': _auto('mesh_and_run_simulation', ('element_size_mm', 2.0), ('tolerance_mm', 0.1), 'study_name', 'mesher', 'quality', 'min_element_size_mm', 'max_element_size_mm', 'jacobian_check', ('run', True), 'result_folder', ('save_after', True), 'large_displacement', 'solver'),
     'get_simulation_results': _auto('get_simulation_results', 'study_name'),
     'split_faces_at_planes': _auto('split_faces_at_planes', 'cuts', 'bodies'),
     'apply_thermal_zones': _auto('apply_thermal_zones', 'zones', 'default', ('probe_mm', 2.0), ('contact_tol_mm', 0.05), 'exclude_bodies', ('dry_run', False), 'study_name', ('max_samples', 8)),
@@ -1118,7 +1119,8 @@ _TOOL_HANDLERS: Dict[str, Callable[[dict], Dict[str, Any]]] = {
     'thread': _auto('thread', 'edge', ('type', 'Metric Die'), ('size', 'M10x1.5'), 'depth', ('cut', True), ('reverse', False), 'unit'),
     'cosmetic_thread': _auto('cosmetic_thread', 'edge', 'diameter', 'depth', ('through', False), ('note', ''), 'unit'),
     'reference_geometry': _auto('reference_geometry', 'kind', 'references', 'origin', 'rotation_deg', 'unit'),
-    'body_edit': _auto('body_edit', 'action', 'bodies', 'tool', 'unit'),
+    'body_edit': _auto('body_edit', 'action', 'bodies', 'tool', 'unit', 'planes', 'surfaces', ('regions', 'intersecting'),
+                       'exclude', ('merge', True), ('consume', False), ('cap', False)),
     'curve': _auto('curve', 'kind', 'sketch', 'faces', 'edges', 'points', 'height', 'pitch', 'revolutions',
                    ('clockwise', False), ('reverse', False), ('start_angle', 0.0), ('taper_angle', 0.0), 'unit'),
     'wrap': _auto('wrap', 'sketch', 'face', ('type', 'emboss'), ('depth', 1.0), ('reverse', False), 'unit'),
@@ -1128,7 +1130,10 @@ _TOOL_HANDLERS: Dict[str, Callable[[dict], Dict[str, Any]]] = {
                      'unit', 'profiles2'),
     'sheet_metal_edit': _auto('sheet_metal_edit', 'action', 'edges', 'faces', 'sketch', 'face', ('hem_type', 'closed'),
                               ('position', 'inside'), ('length', 10.0), ('gap', 0.5), ('angle', 90.0), 'radius',
-                              ('offset', 10.0), 'thickness', ('reverse', False), 'unit'),
+                              ('offset', 10.0), 'thickness', ('reverse', False), 'unit', ('body', 1),
+                              ('relief', 'circular'), 'size', 'width', ('center', False),
+                              ('tangent', False), ('count', 3), 'spacing', 'height', 'clearance', 'offset_start',
+                              'offset_end'),
     'weldment': _auto('weldment', 'action', 'sketch', 'segments', ('standard', 'iso'), 'type', 'size', ('angle', 0.0),
                       ('corner', 'miter'), 'bodies', 'faces', ('thickness', 5.0), ('depth', 20.0), ('inward', False), 'unit'),
     'mold': _auto('mold', 'action', 'pull', 'edges', 'sketch', ('distance', 10.0), 'distance2', ('angle', 0.0),
@@ -1145,7 +1150,8 @@ _TOOL_HANDLERS: Dict[str, Callable[[dict], Dict[str, Any]]] = {
                               'edge', 'template', 'unit', 'size', 'length', ('both_sides', False),
                               ('all_around', False), ('field_weld', False)),
     'fea_setup': _auto('fea_setup', 'action', 'direction', 'value', 'faces', 'axis', 'targets', ('contact_type', 'bonded'),
-                       'rpm', 'study_name', 'unit'),
+                       'rpm', 'study_name', 'unit', 'point', 'force', 'moment', ('connection', 'distributed'),
+                       ('distribution', 'sinusoidal')),
     'motion_study': _auto('motion_study', 'action', 'name', ('study_type', 'animation'), 'duration', ('motor', 'rotary'),
                           'location', 'direction', 'relative_to', 'speed', ('axis', 'y'), ('revolutions', 1),
                           ('frame_count', 24), 'filepath', 'time', 'unit'),
@@ -1526,6 +1532,39 @@ def get_tool_timeout(tool_name: str, cfg: Any, arguments: Optional[dict] = None)
         return float(getattr(cfg, "default_timeout", 60.0))
 
 
+def _is_memory_heavy(name: str, arguments: dict) -> bool:
+    """Calls that ran for 5 to 60 minutes without finishing on a PC short of memory (Dec 2026 reports)."""
+    if name == "mesh_and_run_simulation":
+        return True
+    if name == "open_document":
+        return str(arguments.get("filepath") or "").lower().endswith((".sldasm", ".slddrw") + _NEUTRAL_EXTS)
+    return name == "manage_feature" and str(arguments.get("action") or "").lower() == "unsuppress"
+
+
+_LOW_MEMORY_OK_S = 1800.0
+_low_memory_warned_at: Optional[float] = None
+
+
+def _low_memory_stop(name: str, arguments: dict) -> Optional[str]:
+    """Why a heavy call was not started (PC short of memory), or None to go ahead. Said once; repeating the
+    call goes ahead, and so do other heavy calls for the next half hour. SW_MCP_LOW_MEMORY_CHECK=0 turns it off."""
+    global _low_memory_warned_at
+    if os.environ.get("SW_MCP_LOW_MEMORY_CHECK") == "0" or not _is_memory_heavy(name, arguments):
+        return None
+    text = low_memory_text()
+    if not text:
+        return None
+    now = time.monotonic()
+    if _low_memory_warned_at is not None and now - _low_memory_warned_at < _LOW_MEMORY_OK_S:
+        return None
+    _low_memory_warned_at = now
+    tip = {"mesh_and_run_simulation": " A larger element size, quality 'draft' or solver 'iterative' needs much less memory.",
+           "open_document": " load_mode 'lightweight' opens an assembly with much less memory.",
+           "manage_feature": ""}[name]
+    return (f"Not started: {text}{tip} In this state '{name}' can run for a very long time without finishing. "
+            "Call it again to run it anyway.")
+
+
 def _startup_allowance(cfg: Any) -> float:
     """Extra seconds for a call that may have to start SolidWorks first. Any tool auto-connects, and a
     cold start alone outlasted the 60 s limit of list_open_documents, get_document_info, ..."""
@@ -1629,7 +1668,13 @@ async def call_tool(
             act_doc = None
             tid = new_worker.thread_id
         else:
+            stop = _low_memory_stop(name, arguments)
+            if stop:
+                return error_envelope(message=stop, error_code=int(SwErrors.swInvalidCall), error_name="swInvalidCall",
+                                      data={"memory": system_memory(), "started": False}).to_call_tool_result()
             timeout = get_tool_timeout(name, cfg, arguments) + _startup_allowance(cfg)
+            if name != "mesh_and_run_simulation" and system_memory()["low"]:
+                timeout *= 2.0  # paging: slow, but usually still getting there
             watchdog_timeout = float(getattr(cfg, "watchdog_timeout", 4.0))
             sta = get_sta_worker()
             result, sw_ver, act_doc, tid = await sta.run_async(
@@ -1704,15 +1749,20 @@ async def call_tool(
         current_op = op_id if "op_id" in locals() else f"op_err_{uuid.uuid4().hex[:6]}"
         logger.error(f"Tool '{name}' timed out: {e}")
         age_s = round(duration_ms / 1000.0, 2)
-        _auto_report(name, arguments if "arguments" in locals() else {}, f"Timed out after {age_s} s: {e}",
+        mem = system_memory()
+        mem_text = low_memory_text(mem)
+        _auto_report(name, arguments if "arguments" in locals() else {},
+                     f"Timed out after {age_s} s: {e} [RAM free {mem['free_mb']} of {mem['total_mb']} MB]",
                      int(SwErrors.swOperationTimeout), None)
         err_env = error_envelope(
-            message=f"{e}. Warning: tool '{name}' was started on the server and may still execute in the background. Inspect model/document state before retrying.",
+            message=f"{e}. Warning: tool '{name}' was started on the server and may still execute in the background. Inspect model/document state before retrying."
+                    + (f" {mem_text}" if mem_text else ""),
             error_code=int(SwErrors.swOperationTimeout),
             error_name="swOperationTimeout",
             details={
                 "tool": name,
                 "timeout_seconds": timeout if "timeout" in locals() else 60.0,
+                "memory": mem,
                 "may_still_execute": True,
                 "age_s": age_s,
             },

@@ -91,7 +91,7 @@ wrong way, shows up here first.
   `loft` (`profiles` in order, `guides`, `cut`), `sweep` (`profile` + `path`, `cut`), `rib` (open contour
   sketch, `thickness`), `draft` (`neutral` plane/face, `faces`, `angle`), `cosmetic_thread` (`edge`,
   `diameter`, `depth`/`through`), `reference_geometry` (`axis` / `point` / `coordinate_system`),
-  `body_edit` (`split` with a plane `tool`, `delete`, `keep`), `curve` (`helix`/`spiral` around a sketch
+  `body_edit` (`split` with a plane `tool`, `delete`, `keep`, `intersect`), `curve` (`helix`/`spiral` around a sketch
   circle, `split_line`, `projected`, `composite`, `xyz`), `wrap` (sketch onto a face: emboss/deboss/scribe),
   `face_edit` (`delete` / `offset` / `translate` / `replace` faces, also on imported STEP bodies). Each reports the
   feature name and the volume and body-count change.
@@ -99,7 +99,13 @@ wrong way, shows up here first.
   knit (`form_solid` closes a watertight set into a solid) / trim (`sketch` = trim line facing the surface,
   `remove` = a point on each piece to delete) / extend / thicken / cut (a surface cuts the solid).
 - **Sheet metal extras:** `sheet_metal_edit` `hem` (edges), `sketched_bend` / `jog` (a line sketched ON the
-  face + the fixed `face`), `convert` (solid to sheet metal), `closed_corner`, `flatten` / `fold`.
+  face + the fixed `face`), `convert` (solid to sheet metal), `closed_corner`, `corner_relief`, `tab_and_slot`,
+  `flatten` / `fold`. `corner_relief` treats every corner of `body` where two bends meet; a circular one takes its
+  radius as `size` and is refused when it is too small to reach past the corner. `tab_and_slot`: `edges` = the one
+  edge at the end of the sheet that touches the other sheet, `face` = a face of the slotted sheet.
+- **Intersect:** `body_edit {"action": "intersect", "bodies": [1], "planes": ["Level"], "regions": "internal"}` gives
+  e.g. the liquid volume of a tank up to a plane. The answer lists the regions with volume and centre; call again with
+  `exclude` to drop some. The input solids must cross or enclose a volume.
 - **Weldments:** `weldment` `profiles` (library: standard -> types -> sizes), `structural_member` (sketch
   lines + standard/type/size, corner miter/butt), `trim`, `end_cap`, `gusset`, `cut_list` (lengths, angles).
 - **Mold tools:** `mold` `parting_line` (pull plane + parting edges) -> `shutoff` -> `parting_surface` ->

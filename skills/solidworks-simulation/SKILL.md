@@ -98,6 +98,14 @@ Hand check for this beam: I = 20⁴/12 ≈ 13 333 mm⁴, E ≈ 200 000 MPa, so �
 ≈ 0.5 mm, and σ = M·c / I ≈ 500·200·10 / 13 333 ≈ 75 MPa.
 
 ## More loads and results
-`fea_setup`: gravity (direction, value), torque (faces, axis, N*m), centrifugal (axis, rpm), global_contact
+`fea_setup`: gravity (direction, value), torque (faces, axis, N*m), centrifugal (axis, rpm), remote_load
+(faces, `point` where it acts, `force` N, `moment` N*m, distributed or rigid), bearing_load (cylindrical faces,
+`direction` across the axis, value N; adds a coordinate system to the part), global_contact
 (bonded / no_penetration / free), contact_set (faces, targets); results of run studies: `frequencies`
 (Hz per mode) and `buckling_factors` (< 1 buckles).
+
+## PC short of memory
+When little RAM is free, the first mesh/solve or large open is not started and the message says so: tell the user,
+suggest closing programs or `restart_solidworks` after saving, and repeat the call to run it anyway. Cheaper runs:
+bigger elements, `"quality": "draft"`, `"solver": "iterative"`; assemblies open lighter with `open_document`
+`"load_mode": "lightweight"`.

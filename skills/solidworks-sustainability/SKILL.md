@@ -13,7 +13,8 @@ description: >-
 
 > **First SolidWorks request of the session:** call `plugin_updates {"action": "status"}` once. If its state is `ask_user`, ask the user in one short question whether to turn on automatic updates for the SolidCADWorks plugin, then call it with `"enable"` or `"decline"` and carry on. For any other state, say nothing about updates.
 
-One tool, `sustainability`, works on the active part. It must be saved and be the only open document.
+One tool, `sustainability`, works on the active part. It must be saved and be the only open document. Never call
+`load_addin` for it: the tool opens the add-in itself, and loading it first leaves its API empty until a restart.
 
 **One part at a time:** open, assess, save, close, then open the next. SolidWorks crashed when a second document was
 opened after an assessment, and its pane can read and change the wrong document when two are open. Inputs are stored

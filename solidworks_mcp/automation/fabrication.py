@@ -37,16 +37,171 @@ def _disp_array(items):
     return win32com.client.VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_DISPATCH, list(items))
 
 
+# swCornerReliefType_e
+# Types that SolidWorks builds on two-bend corners; bend waist, full round and suitcase came back empty there.
+_RELIEF = {"circular": 0, "square": 1, "tear": 3, "constant_width": 4, "obround": 5, "rectangular": 9}
+
+
 class FabricationOperations:
     """Mixin: sheet_metal_edit, weldment, mold."""
 
     # ================================================================ sheet metal
+    def _corner_relief(self, doc, body_index: int, relief: str, size, width, center: bool, tangent: bool,
+                       m) -> Dict:
+        """Corner Relief on every two-bend corner of a sheet-metal body."""
+        code = _RELIEF.get(str(relief).lower())
+        if code is None:
+            return self._result(False, f"relief must be one of {list(_RELIEF)}", SwErrors.swInvalidParameter)
+        solids = list(doc.GetBodies2(0, True) or [])
+        if not 1 <= int(body_index) <= len(solids):
+            return self._result(False, f"body {body_index} is out of range (1..{len(solids)})", SwErrors.swInvalidParameter)
+        info: Dict[str, Any] = {"relief": relief, "corners": 0}
+        faces0 = len(list(get_attr_or_call(solids[int(body_index) - 1], "GetFaces") or []))
+
+        def build():
+            data = doc.FeatureManager.CreateDefinition(120)  # swFmCornerRelief
+            if data is None:
+                return None
+            data.Initialize(0)  # two-bend corners
+            body = list(doc.GetBodies2(0, True) or [])[int(body_index) - 1]
+            info["scope_error"] = int(data.SetBodyScope(body) or 0)
+            out = win32com.client.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_VARIANT, None)
+            ret = data.CollectAllCorners(code, out)
+            corners = out.value
+            if isinstance(ret, tuple):
+                ret, corners = ret[0], (ret[1] if len(ret) > 1 else corners)
+            info["collect_error"] = int(ret or 0)
+            corners = list(corners or [])
+            info["corners"] = len(corners)
+            if not corners:
+                return None
+            for c in corners:
+                c = win32com.client.Dispatch(c)
+                if center:
+                    c.CenterOnBendLines = True
+                if tangent:
+                    c.TangentToBend = True
+                if size is not None and code == 0:
+                    c.SlotWidth = m(size)  # a circular relief keeps its radius here; SlotLength is ignored
+                elif size is not None:
+                    c.SlotLength = m(size)
+                if width is not None:
+                    c.SlotWidth = m(width)
+            return doc.FeatureManager.CreateFeature(data)
+
+        res = self._run_feature(doc, "Corner relief", build, "The body needs corners where two bends meet (for example "
+                                "edge flanges on two adjacent edges). A circular relief must be "
+                                "large enough to reach past the corner: raise size, or set center=true.", info)
+        if res.get("success"):
+            body = list(doc.GetBodies2(0, True) or [])[int(body_index) - 1]
+            res["data"]["faces_before"], res["data"]["faces_after"] = faces0, len(list(get_attr_or_call(body, "GetFaces") or []))
+            res["message"] += f"; {info['corners']} corner(s)"
+        return res
+
+    def _tab_and_slot(self, doc, edges, face, count, spacing, length, height, clearance, offset_start, offset_end, m,
+                      unit) -> Dict:
+        """Tabs along an edge of one body, with matching slots in a face of another."""
+        if not edges or len(edges) != 1 or not face:
+            return self._result(False, "tab_and_slot needs edges (the one edge that gets the tabs) and face (the face of "
+                                       "the other body that gets the slots)", SwErrors.swInvalidParameter)
+
+        def pick(ref):
+            e = self._select_model_refs([ref], unit)
+            if e:
+                raise LookupError(e.get("message"))
+            obj = doc.SelectionManager.GetSelectedObject6(1, -1)
+            doc.ClearSelection2(True)
+            return obj
+
+        def plane_of(f):
+            """(normal, point) of a planar face, normal out of the material; None for a curved one."""
+            surf = get_attr_or_call(f, "GetSurface")
+            if surf is None or not get_attr_or_call(surf, "IsPlane"):
+                return None
+            n = list(get_attr_or_call(f, "Normal"))
+            return n, list(get_attr_or_call(surf, "PlaneParams"))[3:6]
+
+        dot = lambda a, b: sum(x * y for x, y in zip(a, b))  # noqa: E731
+
+        # SolidWorks wants the FAR face of the slotted sheet (tabs run up to it), and refuses without a word when
+        # it gets the near one, which is the face people point at.
+        try:
+            edge, slot_face = pick(edges[0]), pick(face)
+        except LookupError as ex:
+            return self._result(False, str(ex), SwErrors.swSelectionError)
+        slot = plane_of(slot_face)
+        if slot is None:
+            return self._result(False, "tab_and_slot: face must be planar", SwErrors.swInvalidParameter)
+        end_face = None
+        for f in list(get_attr_or_call(edge, "GetTwoAdjacentFaces2") or []):
+            pl = plane_of(f) if f is not None else None
+            if pl is not None and abs(dot(pl[0], slot[0])) > 0.9999:
+                end_face, end = f, pl
+        if end_face is None:
+            return self._result(False, "tab_and_slot: the edge must border the end face of its sheet that meets the slotted "
+                                       "sheet", SwErrors.swInvalidParameter)
+        if dot(end[0], slot[0]) < 0:  # the near face: take the parallel one on the other side of that body
+            far = None
+            for f in list(get_attr_or_call(get_attr_or_call(slot_face, "GetBody"), "GetFaces") or []):
+                pl = plane_of(f)
+                if pl is None or dot(pl[0], end[0]) < 0.9999:
+                    continue
+                depth = dot([pl[1][i] - slot[1][i] for i in range(3)], end[0])
+                if depth > 1e-6 and (far is None or depth < far[0]):
+                    far = (depth, f)
+            if far is None:
+                return self._result(False, "tab_and_slot: no opposite face found on the slotted sheet; pick its far face",
+                                    SwErrors.swInvalidParameter)
+            slot_face = far[1]
+        ends = [list(get_attr_or_call(get_attr_or_call(edge, g), "GetPoint")) for g in ("GetStartVertex", "GetEndVertex")]
+        edge_len = math.dist(ends[0], ends[1])
+        thick = float(get_attr_or_call(end_face, "GetArea")) / edge_len
+
+        def build():
+            data = doc.FeatureManager.CreateDefinition(88)  # swFmTabAndSlot
+            if data is None:
+                return None
+            grp = get_attr_or_call(data, "SelectionAddNewGroup")
+            grp.SelectionTabEdge = edge
+            grp.SelectionSlotFace = slot_face
+            grp.TabFace = end_face
+            grp.TabThickness = thick
+            if offset_start or offset_end:
+                grp.Offset = True
+                grp.D1OffsetFromStart = m(offset_start or 0.0)
+                grp.D2OffsetFromEnd = m(offset_end or 0.0)
+            else:
+                grp.Offset = False
+            if spacing is not None:
+                grp.SpacingType = 1
+                grp.Spacing = m(spacing)
+            else:
+                grp.SpacingType = 0
+                grp.SpacingNumberOfInstances = int(count)
+            grp.TabLength = m(length)
+            if height is not None:
+                grp.TabHeightType = 0
+                grp.TabHeightValue = m(height)
+            else:
+                grp.TabHeightType = 1  # up to the slot face's far side
+            if clearance is not None:
+                grp.SlotClearance = m(clearance)
+            return doc.FeatureManager.CreateFeature(data)
+
+        return self._run_feature(doc, "Tab and slot", build, "The edge and the face must belong to two different sheets of "
+                                 "this part that meet, and the tabs must fit on the edge.",
+                                 {"length": length, "edge_length_mm": round(edge_len * 1000.0, 3)})
+
     def sheet_metal_edit(self, action: str, edges: Optional[List[Dict[str, Any]]] = None,
                          faces: Optional[List[Dict[str, Any]]] = None, sketch: Optional[str] = None,
                          face: Optional[Dict[str, Any]] = None, hem_type: str = "closed", position: str = "inside",
                          length: float = 10.0, gap: float = 0.5, angle: float = 90.0, radius: Optional[float] = None,
                          offset: float = 10.0, thickness: Optional[float] = None, reverse: bool = False,
-                         unit: Optional[str] = None) -> Dict:
+                         unit: Optional[str] = None, body: int = 1, relief: str = "circular",
+                         size: Optional[float] = None, width: Optional[float] = None,
+                         center: bool = False, tangent: bool = False, count: int = 3, spacing: Optional[float] = None,
+                         height: Optional[float] = None, clearance: Optional[float] = None,
+                         offset_start: Optional[float] = None, offset_end: Optional[float] = None) -> Dict:
         action = str(action or "").lower()
         try:
             doc, err = self._part_doc()
@@ -126,6 +281,11 @@ class FabricationOperations:
                 if e:
                     return e
                 return self._run_feature(doc, "Closed corner", lambda: get_attr_or_call(doc, "InsertSheetMetalClosedCorner"))
+            if action == "corner_relief":
+                return self._corner_relief(doc, body, relief, size, width, center, tangent, m)
+            if action == "tab_and_slot":
+                return self._tab_and_slot(doc, edges, face, count, spacing, length, height, clearance, offset_start,
+                                          offset_end, m, unit)
             if action in ("flatten", "fold"):
                 state = 2 if action == "flatten" else 3  # swSMBendState_e: 2 flattened, 3 folded
                 ok = doc.SetBendState(state)
@@ -136,7 +296,7 @@ class FabricationOperations:
                                     SwErrors.swSuccess if done else SwErrors.swFeatureError,
                                     {"bend_state": now})
             return self._result(False, "action must be hem, miter_flange, sketched_bend, jog, convert, closed_corner, "
-                                       "flatten or fold",
+                                       "corner_relief, tab_and_slot, flatten or fold",
                                 SwErrors.swInvalidParameter)
         except Exception as e:
             return self._err(e, f"sheet_metal_edit {action}")

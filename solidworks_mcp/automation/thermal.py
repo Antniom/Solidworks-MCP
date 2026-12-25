@@ -15,6 +15,7 @@ Every resolution reports the face count and the total area so it can be checked 
 """
 
 import logging
+import time
 import math
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -577,6 +578,70 @@ class ThermalOperations:
     def _total_face_count(self, doc) -> int:
         return sum(len(_seq(get_attr_or_call(b, "GetFaces"))) for b in self._thermal_bodies(doc))
 
+    def _faces_across(self, doc, axis_i: int, at_m: float, bodies) -> List[tuple]:
+        """[(key, face)] of the faces that really cross the plane. GetBox is loose on curved faces, and one face
+        that does not cross made SolidWorks refuse the split of all the others, so the tessellation decides."""
+        out = []
+        for b in self._thermal_bodies(doc):
+            nm = self._body_name(b)
+            if bodies and not any(str(s).lower() in nm.lower() for s in bodies):
+                continue
+            for f in _seq(get_attr_or_call(b, "GetFaces")):
+                try:
+                    bx = [float(v) for v in _seq(get_attr_or_call(f, "GetBox"))[:6]]
+                    if not (bx[axis_i] < at_m - 1e-5 and bx[axis_i + 3] > at_m + 1e-5):
+                        continue
+                    tri = _seq(get_attr_or_call(f, "GetTessTriangles", True))[axis_i::3]
+                    if tri and not (min(tri) < at_m - 1e-6 and max(tri) > at_m + 1e-6):
+                        continue
+                    area = float(get_attr_or_call(f, "GetArea"))
+                except Exception:
+                    continue
+                out.append((tuple(round(v * 1e6) for v in bx) + (round(area * 1e10),), f))
+        return out
+
+    def _split_at_plane(self, doc, sm, fm, plane, axis_i: int, at_m: float, bodies, deadline: float) -> tuple:
+        """Split every face crossing the plane: all at once, and when SolidWorks refuses, in halves down to
+        single faces so one bad face does not stop the rest. -> (features, refused face boxes in mm, faces crossing)"""
+        feats, refused = [], []
+        first = self._faces_across(doc, axis_i, at_m, bodies)
+
+        def attempt(faces) -> bool:
+            doc.ClearSelection2(True)
+            plane.Select2(False, 16)
+            sd = get_attr_or_call(sm, "CreateSelectData")
+            sd.Mark = 32
+            for f in faces:
+                f.Select4(True, sd)
+            try:
+                feat = fm.InsertSplitLineIntersect(0)
+            except Exception as ex:
+                logger.debug(f"InsertSplitLineIntersect: {ex}")
+                feat = None
+            if feat is not None:
+                feats.append(feat)
+            return feat is not None
+
+        def work(keys):
+            # Face pointers go stale after each split: look the faces up again by their key.
+            want = set(keys)
+            now = [(k, f) for k, f in self._faces_across(doc, axis_i, at_m, bodies) if k in want] if feats else \
+                  [(k, f) for k, f in first if k in want]
+            if not now:
+                return
+            if time.monotonic() < deadline and attempt([f for _, f in now]):
+                return
+            if len(now) == 1 or time.monotonic() >= deadline:
+                refused.extend([round(v / 1000.0, 3) for v in k[:6]] for k, _ in now)
+                return
+            ks = [k for k, _ in now]
+            work(ks[:len(ks) // 2])
+            work(ks[len(ks) // 2:])
+
+        if first:
+            work([k for k, _ in first])
+        return feats, refused, len(first)
+
     def split_faces_at_planes(
         self,
         cuts: Optional[List[Dict[str, Any]]] = None,
@@ -601,6 +666,7 @@ class ThermalOperations:
             fm = get_attr_or_call(doc, "FeatureManager")
             sm = get_attr_or_call(doc, "SelectionManager")
             results = []
+            deadline = time.monotonic() + 240.0  # stay inside the 300 s tool limit
 
             def body_key(b):
                 bx = [round(float(v) * 1000.0, 1) for v in _seq(get_attr_or_call(b, "GetBodyBox"))[:6]]
@@ -621,47 +687,34 @@ class ThermalOperations:
                 plane = fm.InsertRefPlane(opts, abs(at_m), 0, 0.0, 0, 0.0) if abs(at_m) > 1e-9 else base[ax]
                 if plane is None:
                     return self._result(False, f"Could not create the plane {ax} = {cut['at']} mm.", SwErrors.swGeneralError)
-                # Faces whose box straddles the plane (intersection split: plane mark 16, faces mark 32).
                 axis_i = {"x": 0, "y": 1, "z": 2}[ax]
-                targets = []
-                for b in self._thermal_bodies(doc):
-                    nm = self._body_name(b)
-                    if bodies and not any(str(s).lower() in nm.lower() for s in bodies):
-                        continue
-                    for f in _seq(get_attr_or_call(b, "GetFaces")):
-                        try:
-                            bx = [float(v) for v in _seq(get_attr_or_call(f, "GetBox"))[:6]]
-                        except Exception:
-                            continue
-                        if bx[axis_i] < at_m - 1e-5 and bx[axis_i + 3] > at_m + 1e-5:
-                            targets.append(f)
-                feat = None
+                feats, refused, crossing = self._split_at_plane(doc, sm, fm, plane, axis_i, at_m, bodies, deadline)
                 tried = []
-                if targets:
+                if not crossing:
+                    tried.append("nothing to split: no face crosses this plane")
+                elif refused:
+                    tried.append(f"SolidWorks refused to split {len(refused)} of {crossing} faces")
+                feat = feats[0] if feats else None
+                if feat is None and abs(at_m) > 1e-9:
+                    # Leave no unused plane behind.
                     doc.ClearSelection2(True)
-                    plane.Select2(False, 16)
-                    sd = get_attr_or_call(sm, "CreateSelectData")
-                    sd.Mark = 32
-                    for f in targets:
-                        f.Select4(True, sd)
-                    try:
-                        feat = fm.InsertSplitLineIntersect(0)
-                    except Exception as e:
-                        tried.append(str(e))
-                    if feat is None:
-                        tried.append("InsertSplitLineIntersect returned nothing")
-                else:
-                    tried.append("no face crosses this plane")
+                    plane.Select2(False, 0)
+                    doc.Extension.DeleteSelection2(0)
+                    plane = None
                 doc.ClearSelection2(True)
                 get_attr_or_call(doc, "EditRebuild3")
                 after = self._total_face_count(doc)
-                try:
-                    plane.Visible = False
-                except Exception:
-                    pass
-                results.append({"axis": ax, "at_mm": cut["at"], "split_feature": str(get_attr_or_call(feat, "Name")) if feat else None,
-                                "faces_crossing": len(targets), "faces_before": before, "faces_after": after,
-                                "problem": "; ".join(tried) if feat is None else None})
+                if plane is not None:
+                    try:
+                        plane.Visible = False
+                    except Exception:
+                        pass
+                results.append({"axis": ax, "at_mm": cut["at"],
+                                "split_feature": str(get_attr_or_call(feat, "Name")) if feat else None,
+                                "split_features": [str(get_attr_or_call(x, "Name")) for x in feats],
+                                "faces_crossing": crossing, "faces_refused": refused,
+                                "faces_before": before, "faces_after": after,
+                                "problem": "; ".join(tried) or None})
             # Split lines rename the bodies they touch; give every body its old name back.
             renamed = 0
             try:
@@ -682,15 +735,18 @@ class ThermalOperations:
             for r in results:
                 r["bodies_renamed_back"] = renamed
                 r["bodies_not_renamed"] = still
-            ok = all(r["split_feature"] for r in results)
+            ok = not any(r["faces_refused"] for r in results)
+            idle = [f"{r['axis']}={r['at_mm']}" for r in results if not r["faces_crossing"]]
+            bad = [f"{r['axis']}={r['at_mm']}: {r['problem']}" for r in results if r["faces_refused"]]
             return self._result(ok, f"{sum(1 for r in results if r['split_feature'])} of {len(results)} split(s) made; "
-                                    f"faces {results[0]['faces_before'] if results else 0} -> {results[-1]['faces_after'] if results else 0}",
+                                    f"faces {results[0]['faces_before'] if results else 0} -> {results[-1]['faces_after'] if results else 0}"
+                                    + (f". No face crosses {', '.join(idle)}" if idle else "")
+                                    + (f". {'; '.join(bad)}" if bad else ""),
                                 SwErrors.swSuccess if ok else SwErrors.swGeneralError, {"cuts": results})
         except Exception as e:
             import traceback
             logger.error(f"split_faces_at_planes error: {e}")
             return self._result(False, f"split_faces_at_planes error: {e} @ {[(f.lineno, f.line) for f in traceback.extract_tb(e.__traceback__) if f.filename.endswith('thermal.py')]}", SwErrors.swGeneralError)
-            return self._result(False, f"split_faces_at_planes error: {e}", SwErrors.swGeneralError)
 
     # ------------------------------------------------------------------ materials
     @staticmethod

@@ -16,6 +16,7 @@ SOLIDWORKS 2025 SP5 it does not behave as documented. Everything below was measu
 - A new process only takes effect when the material is applied again. An invalid name is echoed back.
 - The pane can stay bound to another open document: writes then go into that document.
 - The first call may show a survey prompt that blocks the call.
+- With the add-in loaded beforehand (LoadAddIn), every GetSustainability* object is None until a restart.
 
 The CSV report names the model file and labels every value, so results are read from it.
 """
@@ -34,6 +35,7 @@ from contextlib import contextmanager
 from typing import Any, Dict, List, Optional, Tuple
 
 from ..constants import SwErrors
+from ..core.memory_watch import low_memory_text, system_memory
 from ..core.com_compat import folder_write_problem, get_attr_or_call
 
 logger = logging.getLogger(__name__)
@@ -344,13 +346,27 @@ class SustainabilityOperations:
         guard.start()
         objs: Dict[str, Any] = {}
         try:
-            raw = doc.Extension.GetSustainability
-            app = _ole(raw() if callable(raw) and not hasattr(raw, "_oleobj_") else raw)
-            if app is None:
-                raise SustainabilityError("GetSustainability returned nothing: this SolidWorks licence has no "
-                                          "Sustainability API (SustainabilityXpress alone has none)", SwErrors.swInvalidCall)
-            for n in ("Material", "Manufacturing", "PartUse", "Transportation", "EndOfLife", "EnvironmentalImpact"):
-                objs[n] = _ole(_call(app, "GetSustainability" + n))
+            names = ("Material", "Manufacturing", "PartUse", "Transportation", "EndOfLife", "EnvironmentalImpact")
+            deadline = time.time() + (40.0 if system_memory().get("low") else 20.0)
+            while True:
+                raw = doc.Extension.GetSustainability
+                app = _ole(raw() if callable(raw) and not hasattr(raw, "_oleobj_") else raw)
+                if app is None:
+                    raise SustainabilityError("GetSustainability returned nothing: this SolidWorks licence has no "
+                                              "Sustainability API (SustainabilityXpress alone has none)", SwErrors.swInvalidCall)
+                for n in names:
+                    objs[n] = _ole(_call(app, "GetSustainability" + n))
+                if all(objs[n] is not None for n in names):
+                    break
+                # The add-in must be opened by GetSustainability itself: loaded before that (load_addin, or the
+                # Add-ins dialog) it shows its pane and its API stays empty until SolidWorks restarts.
+                objs.clear()
+                if time.time() > deadline:
+                    raise SustainabilityError(
+                        "the Sustainability API is empty. This happens when the add-in was loaded by hand or at start-up: "
+                        "save your work, untick Sustainability in Tools > Add-Ins (both columns), call restart_solidworks "
+                        "and use this tool without load_addin: it opens Sustainability itself.", SwErrors.swInvalidCall)
+                time.sleep(1.0)
             self._sust_last_path = path
             yield doc, path, objs, guard
         finally:
@@ -377,7 +393,9 @@ class SustainabilityOperations:
         import win32con
         import win32gui
         impact = objs["EnvironmentalImpact"]
-        for _attempt in (1, 2):
+        if system_memory().get("low"):
+            timeout *= 2  # SolidWorks is reading itself back from disk
+        for _attempt in (1, 2, 3):
             ctrl = self._sust_control(_UPDATE_CTRL_ID)
             if ctrl is None:
                 raise SustainabilityError("the Sustainability task pane is not showing its results area; open the "
@@ -397,7 +415,7 @@ class SustainabilityOperations:
                     break  # the request was not taken: ask once more
                 time.sleep(0.04)
         raise SustainabilityError("Sustainability did not recalculate (no new results arrived); no values are "
-                                  "returned because the ones shown may be out of date")
+                                  "returned because the ones shown may be out of date. " + low_memory_text())
 
     def _sust_export(self, objs, guard: _DialogGuard, file_type: int, base: str, folder: str) -> List[str]:
         """SaveAsReport into an empty folder; returns the files written."""

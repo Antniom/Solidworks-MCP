@@ -16,7 +16,7 @@ import win32com.client
 import pythoncom
 
 from ..constants import SwErrors, SwViews
-from ..core.com_compat import get_attr_or_call, folder_write_problem
+from ..core.com_compat import component_suppressed, get_attr_or_call, folder_write_problem
 from ..core import (
     ModelVerifier,
     VerificationReport,
@@ -742,7 +742,7 @@ class InspectionOperations:
                             if not (lowered == want or segs[-1] == want or want in segs
                                     or lowered.startswith(want.rstrip("/") + "/")):
                                 continue
-                        if bool(get_attr_or_call(c, "IsSuppressed")):
+                        if component_suppressed(c):
                             continue
                         if roi is not None:
                             try:

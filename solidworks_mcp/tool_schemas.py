@@ -111,7 +111,9 @@ def _build_tools() -> List[Tool]:
             inputSchema={
                 "type": "object",
                 "properties": {
-                    "filepath": {"type": "string", "description": "Path to the file"}
+                    "filepath": {"type": "string", "description": "Path to the file"},
+                    "load_mode": {"type": "string", "enum": ["resolved", "lightweight"], "default": "resolved",
+                                  "description": "lightweight: open an assembly with much less memory (big assembly, PC short of RAM); components are resolved when a tool needs them"}
                 },
                 "required": ["filepath"]
             }
@@ -954,11 +956,19 @@ def _build_tools() -> List[Tool]:
         Tool(
             name="body_edit",
             description=("Multi-body parts: action 'split' cuts every solid body with tool (a plane or planar face) "
-                         "into separate bodies; 'delete' removes bodies; 'keep' keeps only the listed bodies. Bodies are "
-                         "1-based indexes as listed by list_topology kind=bodies."),
+                         "into separate bodies; 'delete' removes bodies; 'keep' keeps only the listed bodies; 'intersect' makes "
+                         "solid regions where bodies, surfaces and planes cross (e.g. the inside volume of a tank from a "
+                         "shelled body and a plane: regions 'internal'), and lists each region's volume and centre; "
+                         "exclude drops regions by number. Bodies are 1-based indexes as listed by list_topology kind=bodies."),
             inputSchema={"type": "object", "properties": {
-                "action": {"type": "string", "enum": ["split", "delete", "keep"]},
+                "action": {"type": "string", "enum": ["split", "delete", "keep", "intersect"]},
                 "bodies": {"type": "array", "items": {"type": "integer", "minimum": 1}},
+                "planes": {"type": "array", "items": {"type": "string"}, "description": "intersect: plane names"},
+                "surfaces": {"type": "array", "items": {"type": "string"}, "description": "intersect: surface body or surface feature names"},
+                "regions": {"type": "string", "enum": ["intersecting", "internal", "both"], "default": "intersecting"},
+                "exclude": {"type": "array", "items": {"type": "integer", "minimum": 1}},
+                "merge": {"type": "boolean", "default": True}, "consume": {"type": "boolean", "default": False, "description": "remove the input surfaces"},
+                "cap": {"type": "boolean", "default": False, "description": "close flat openings of surfaces"},
                 "tool": _MODEL_REF, "unit": {"type": "string", "enum": ["mm", "inch", "m", "cm"]}},
                 "required": ["action"], "additionalProperties": False}),
         Tool(
@@ -1052,9 +1062,21 @@ def _build_tools() -> List[Tool]:
                          "(sketch = one line drawn ON the face - create_sketch face_point -, face = the side that stays "
                          "fixed, angle, radius); 'jog' (same, plus offset); 'convert' a solid to sheet metal (face = fixed "
                          "face, thickness, radius); 'closed_corner' (faces = flange end faces); 'flatten' / 'fold' the "
-                         "part (for drawings use export_flat_pattern_dxf)."),
+                         "part (for drawings use export_flat_pattern_dxf); 'corner_relief' cuts a relief at every corner of body "
+                         "where two bends meet (relief, size = radius of circular, side of square, slot length; width = obround slot width)"
+                         "; 'tab_and_slot' puts tabs on an edge of one body (edges) and matching "
+                         "slots in the touching face of another (face): length, count or spacing, height (default: "
+                         "through the slotted sheet), clearance, offset_start / offset_end."),
             inputSchema={"type": "object", "properties": {
-                "action": {"type": "string", "enum": ["hem", "miter_flange", "sketched_bend", "jog", "convert", "closed_corner", "flatten", "fold"]},
+                "action": {"type": "string", "enum": ["hem", "miter_flange", "sketched_bend", "jog", "convert", "closed_corner", "corner_relief", "tab_and_slot", "flatten", "fold"]},
+                "body": {"type": "integer", "minimum": 1, "default": 1},
+                "relief": {"type": "string", "enum": ["circular", "square", "tear", "constant_width", "obround", "rectangular"], "default": "circular"},
+                "size": {"type": "number", "exclusiveMinimum": 0}, "width": {"type": "number", "exclusiveMinimum": 0},
+                "center": {"type": "boolean", "default": False, "description": "corner_relief: centre on the bend lines"},
+                "tangent": {"type": "boolean", "default": False},
+                "count": {"type": "integer", "minimum": 1, "default": 3}, "spacing": {"type": "number", "exclusiveMinimum": 0},
+                "height": {"type": "number", "exclusiveMinimum": 0}, "clearance": {"type": "number", "minimum": 0},
+                "offset_start": {"type": "number", "minimum": 0}, "offset_end": {"type": "number", "minimum": 0},
                 "edges": {"type": "array", "items": _MODEL_REF, "minItems": 1, "description": _MODEL_REF_HINT}, "faces": {"type": "array", "items": _MODEL_REF, "minItems": 1, "description": _MODEL_REF_HINT}, "face": _MODEL_REF, "sketch": {"type": "string"},
                 "hem_type": {"type": "string", "enum": ["closed", "open", "teardrop", "rolled", "double"], "default": "closed"},
                 "position": {"type": "string", "enum": ["inside", "outside"], "default": "inside"},
@@ -1203,14 +1225,16 @@ def _build_tools() -> List[Tool]:
             name="fea_setup",
             description=("More Simulation setup and results for the active (or named) study: 'gravity' (direction "
                          "[x, y, z] world, value m/s^2, default 9.81 along -Y); 'torque' (faces, axis = an axis or the "
-                         "cylindrical face, value N*m); 'centrifugal' (axis, rpm); 'global_contact' (contact_type bonded / "
+                         "cylindrical face, value N*m); 'centrifugal' (axis, rpm); 'remote_load' (faces, point where it acts, "
+                         "force [Fx, Fy, Fz] N, moment [Mx, My, Mz] N*m, connection distributed / rigid); 'bearing_load' "
+                         "(cylindrical faces, direction across the axis, value N, distribution); 'global_contact' (contact_type bonded / "
                          "no_penetration / free); 'contact_set' between faces and targets (bonded / no_penetration / "
                          "shrink_fit / free); results: 'frequencies' (natural frequencies of a run frequency study, Hz "
                          "and rad/s per mode) and 'buckling_factors' (load factors of a run buckling study; < 1 buckles)."),
             inputSchema={
                 "type": "object",
                 "properties": {
-                    "action": {"type": "string", "enum": ["gravity", "torque", "centrifugal", "global_contact", "contact_set",
+                    "action": {"type": "string", "enum": ["gravity", "torque", "centrifugal", "remote_load", "bearing_load", "global_contact", "contact_set",
                                                           "frequencies", "buckling_factors"]},
                     "direction": _PT3, "value": {"type": "number"},
                     "faces": {"type": "array", "items": _MODEL_REF, "minItems": 1, "description": _MODEL_REF_HINT},
@@ -1218,6 +1242,9 @@ def _build_tools() -> List[Tool]:
                     "axis": _MODEL_REF,
                     "contact_type": {"type": "string", "enum": ["bonded", "no_penetration", "free", "shrink_fit"], "default": "bonded"},
                     "rpm": {"type": "number"}, "study_name": {"type": "string"},
+                    "point": _PT3, "force": _PT3, "moment": _PT3,
+                    "connection": {"type": "string", "enum": ["distributed", "rigid"], "default": "distributed"},
+                    "distribution": {"type": "string", "enum": ["sinusoidal", "parabolic"], "default": "sinusoidal"},
                     "unit": {"type": "string", "enum": ["mm", "inch", "m", "cm"]}
                 },
                 "required": ["action"],
@@ -1956,6 +1983,7 @@ def _build_tools() -> List[Tool]:
                     "max_element_size_mm": {"type": "number"},
                     "jacobian_check": {"type": "boolean", "description": "false skips the Jacobian check (faster on big models)"},
                     "run": {"type": "boolean", "default": True, "description": "false = mesh only, report element/node counts"},
+                    "solver": {"type": "string", "enum": ["automatic", "direct", "iterative"], "description": "Static studies: iterative (FFEPlus) needs the least memory, for big models or a PC short of RAM; default keeps the study's setting"},
                     "result_folder": {"type": "string", "description": "Solver scratch/result folder (GBs on big models); default: the study setting (model folder)"},
                     "save_after": {"type": "boolean", "description": "Save the model after a successful solve so results stay linked if SolidWorks closes (default true)"},
                     "large_displacement": {"type": "boolean", "description": "Static studies: solve in load steps for parts that really bend a lot (slower). Only with supports that hold every body. Omit to keep the study's setting"},

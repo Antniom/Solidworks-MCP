@@ -214,6 +214,10 @@ class DiagnosticOperations:
                                   ", which is not registered on this PC.")
                                + " For a quick image of the model use capture_viewport."), {"retired": True}
 
+            if "sustainab" in norm_name:
+                return True, ("Nothing to load: the sustainability tool opens this add-in itself, and loading it "
+                               "first leaves its API empty until SolidWorks restarts. Call sustainability directly."), None
+
             looks_like_path = os.path.isabs(name_or_path) or norm_name.endswith(".dll")
             if norm_name not in KNOWN_ADDINS and not looks_like_path:
                 addin, hint = _match_registered_addin(name_or_path)
