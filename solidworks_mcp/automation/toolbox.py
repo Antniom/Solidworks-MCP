@@ -58,10 +58,11 @@ class ToolboxDB:
 
     def __init__(self, toolbox_dir: str):
         self.toolbox_dir = toolbox_dir
-        cands = sorted(glob.glob(os.path.join(toolbox_dir, "lang", "*", "swbrowser.sldedb")))
+        cands = sorted(glob.glob(os.path.join(glob.escape(toolbox_dir), "lang", "*", "swbrowser.sldedb")))
         eng = [c for c in cands if os.sep + "english" + os.sep in c.lower()]
         if not (eng or cands):
-            raise FileNotFoundError(f"No swbrowser.sldedb under {toolbox_dir}\\lang")
+            raise FileNotFoundError(f"No swbrowser.sldedb under {toolbox_dir}\\lang. Set SW_MCP_TOOLBOX_DIR to the Toolbox "
+                                    "data folder (Tools > Options > Hole Wizard/Toolbox)")
         self.path = (eng or cands)[0]
         self.con = sqlite3.connect(f"file:{self.path}?mode=ro", uri=True)
         self.tables = {n.lower(): n for (n,) in self.con.execute("select name from sqlite_master where type='table'")}
@@ -285,9 +286,19 @@ class ToolboxOperations:
     """Mixin: Toolbox parts at a given size."""
 
     @staticmethod
-    def _toolbox_dir() -> str:
-        env = (os.environ.get("SW_MCP_TOOLBOX_DIR") or "").split(os.pathsep)[0].strip().strip('"')
-        return env or DEFAULT_TOOLBOX_DIR
+    def _toolbox_dir(part_path: str = "") -> str:
+        """Data folder with the size database: the one the part itself lies in, else the configured ones."""
+        from ..core.fs_policy import toolbox_data_dirs
+        folder, above = "", os.path.dirname(os.path.abspath(part_path)) if part_path else ""
+        cands = []
+        while above and above != folder:
+            cands.append(above)
+            folder, above = above, os.path.dirname(above)
+        configured = toolbox_data_dirs()
+        for d in cands + configured:
+            if glob.glob(os.path.join(glob.escape(d), "lang", "*", "swbrowser.sldedb")):
+                return d
+        return configured[0] if configured else DEFAULT_TOOLBOX_DIR
 
     def toolbox_part(self, action: str = "create", part_path: str = "", size: Optional[str] = None,
                      options: Optional[Dict[str, Any]] = None, output_folder: Optional[str] = None,
@@ -297,7 +308,7 @@ class ToolboxOperations:
         action 'create': save the library part as a standalone part at that size in output_folder
         (file name = the standard's configuration name unless file_name is given); returns its path and box.
         """
-        tdir = self._toolbox_dir()
+        tdir = self._toolbox_dir(part_path)
         if not part_path or not os.path.exists(part_path):
             return self._result(False, f"Toolbox part not found: {part_path}", SwErrors.swFileNotFoundError)
         try:

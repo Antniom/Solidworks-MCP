@@ -22,7 +22,7 @@ For mates and checks in general, see `solidworks-assemblies`.
 ## Workflow
 
 1. `load_addin {"name": "toolbox"}` (code 2 = already loaded). If it reports that Toolbox is not registered,
-   go back to `solidworks-purchased-parts` (ask: download or model). The Toolbox data folder is `C:\SOLIDWORKS Data` by default; another
+   go back to `solidworks-purchased-parts` (ask: download or model). The Toolbox data folder is found from the part path and the SolidWorks registry setting (`C:\SOLIDWORKS Data` by default); another
    location is set with the `SW_MCP_TOOLBOX_DIR` environment variable. Both are readable by the server.
 2. **Make the part at the size you need with `toolbox_part`.** Toolbox library files hold only
    `Default`/`PreviewCfg`: the sizes are in the Toolbox database, and `manage_configuration` cannot pick them.

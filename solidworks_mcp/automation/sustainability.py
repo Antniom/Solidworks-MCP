@@ -61,7 +61,12 @@ _METHOD_CTRL_ID = 19643
 
 
 class SustainabilityError(RuntimeError):
-    pass
+    """code: swGeneralError is a fault of the tool and is reported to the developer automatically; anything
+    the caller can put right (inputs, open documents, licence) carries its own code."""
+
+    def __init__(self, message: str, code: int = SwErrors.swGeneralError):
+        super().__init__(message)
+        self.code = code
 
 
 def _name_key(text: Any) -> str:
@@ -306,12 +311,15 @@ class SustainabilityOperations:
         """The active part, checked to be the only visible document (the pane may be bound to another one)."""
         doc, err = self.get_active_doc()
         if err:
-            raise SustainabilityError(err.get("message") or "no document open")
+            raise SustainabilityError(err.get("message") or "no document open",
+                                      err.get("error_code") or SwErrors.swNoActiveDocument)
         if self.get_document_type(doc) != "Part":
-            raise SustainabilityError("sustainability works on a part: open the .sldprt on its own")
+            raise SustainabilityError("sustainability works on a part: open the .sldprt on its own",
+                                      SwErrors.swInvalidDocumentType)
         path = self._get_doc_path(doc)
         if not path:
-            raise SustainabilityError("save the part first: the results are checked against its file path")
+            raise SustainabilityError("save the part first: the results are checked against its file path",
+                                      SwErrors.swInvalidCall)
         others = []
         it = get_attr_or_call(self._sw_app, "GetFirstDocument")
         while it is not None:
@@ -321,7 +329,8 @@ class SustainabilityOperations:
         if others:
             raise SustainabilityError(
                 f"other documents are open ({', '.join(others[:5])}). The Sustainability pane can stay bound to another "
-                "open document and would then read and change that one. Close them (save first), leaving only this part.")
+                "open document and would then read and change that one. Close them (save first), leaving only this part.",
+                SwErrors.swInvalidCall)
         return doc, path
 
     @contextmanager
@@ -339,7 +348,7 @@ class SustainabilityOperations:
             app = _ole(raw() if callable(raw) and not hasattr(raw, "_oleobj_") else raw)
             if app is None:
                 raise SustainabilityError("GetSustainability returned nothing: this SolidWorks licence has no "
-                                          "Sustainability API (SustainabilityXpress alone has none)")
+                                          "Sustainability API (SustainabilityXpress alone has none)", SwErrors.swInvalidCall)
             for n in ("Material", "Manufacturing", "PartUse", "Transportation", "EndOfLife", "EnvironmentalImpact"):
                 objs[n] = _ole(_call(app, "GetSustainability" + n))
             self._sust_last_path = path
@@ -502,7 +511,7 @@ class SustainabilityOperations:
                 rep = self._sust_report(objs, guard, path)
                 return self._sust_outcome(doc, path, objs, guard, rep, notes, action)
         except SustainabilityError as e:
-            return self._result(False, str(e), SwErrors.swGeneralError)
+            return self._result(False, str(e), e.code)
         except Exception as e:
             logger.exception("sustainability")
             return self._result(False, f"sustainability {action} error: {e}", SwErrors.swGeneralError)
@@ -596,16 +605,18 @@ class SustainabilityOperations:
         name = inp.get("material_name") or current["material_name"]
         cls = inp.get("material_class") or (None if inp.get("material_name") else current["material_class"])
         if inp.get("material_class") and not inp.get("material_name"):
-            raise SustainabilityError("give material_name together with material_class")
+            raise SustainabilityError("give material_name together with material_class", SwErrors.swInvalidParameter)
         info = None
         if db:
             hits = db.find(name, cls)
             if not hits and inp.get("material_name"):
                 near = [m for mats in db.classes.values() for m in mats if _name_key(name)[:5] in _name_key(m)][:8]
                 raise SustainabilityError(f"material '{name}'" + (f" is not in class '{cls}'" if cls else " is not in the "
-                                          "Sustainability database") + (f"; similar: {', '.join(near)}" if near else ""))
+                                          "Sustainability database") + (f"; similar: {', '.join(near)}" if near else ""),
+                                          SwErrors.swInvalidParameter)
             if len(hits) > 1 and not cls:
-                raise SustainabilityError(f"'{name}' is in several classes ({', '.join(h[0] for h in hits)}): give material_class")
+                raise SustainabilityError(f"'{name}' is in several classes ({', '.join(h[0] for h in hits)}): give material_class",
+                                          SwErrors.swInvalidParameter)
             if hits:
                 info = hits[0][2]
                 if inp.get("material_name"):
@@ -615,13 +626,14 @@ class SustainabilityOperations:
             allowed = list((info or {}).get("processes") or PROCESSES)
             if alias not in allowed:
                 raise SustainabilityError(f"process '{inp['process']}' is not available for {name}; use one of: "
-                                          f"{', '.join(allowed)}")
+                                          f"{', '.join(allowed)}", SwErrors.swInvalidParameter)
             out["process"] = alias
         eol = inp.get("end_of_life_pct")
         if eol is not None:
             full = {k: float(eol.get(k, 0.0)) for k in ("recycled", "incinerated", "landfill")}
             if abs(sum(full.values()) - 100.0) > 0.01:
-                raise SustainabilityError(f"end_of_life_pct must add up to 100 (got {sum(full.values()):g}; omitted ones are 0)")
+                raise SustainabilityError(f"end_of_life_pct must add up to 100 (got {sum(full.values()):g}; omitted ones are 0)",
+                                          SwErrors.swInvalidParameter)
             out["end_of_life_pct"] = full
         km = inp.get("transport_km")
         if km is not None:
@@ -688,7 +700,7 @@ class SustainabilityOperations:
         if refused:
             res = self._result(False, "SolidWorks did not keep: " + "; ".join(
                 f"{k} (asked {v['asked']}, is {v['is']})" for k, v in refused.items()) +
-                ". The other inputs were set.", SwErrors.swGeneralError, res["data"])
+                ". The other inputs were set.", SwErrors.swInvalidParameter, res["data"])
         elif res.get("success"):
             res["message"] = "Inputs set and read back. " + res["message"] + ". Save the part to keep them"
         return res
@@ -760,7 +772,7 @@ class SustainabilityOperations:
             return self._result(False, f"{target} exists; pass overwrite=true to replace it", SwErrors.swInvalidParameter)
         if kind == "docx" and self._sust_word_running():
             return self._result(False, "SolidWorks cannot write the docx report while Microsoft Word is running. Ask the "
-                                "user to save and close Word, or use csv or xml", SwErrors.swGeneralError)
+                                "user to save and close Word, or use csv or xml", SwErrors.swInvalidCall)
         notes: List[str] = []
         tmp = tempfile.mkdtemp(prefix="sw_sustainability_")
         try:

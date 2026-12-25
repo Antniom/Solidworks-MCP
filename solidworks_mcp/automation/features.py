@@ -16,6 +16,7 @@ Fixes v4.0.0:
 """
 
 import logging
+import re
 import math
 import traceback
 from typing import Optional, Dict, Any, List
@@ -3828,6 +3829,75 @@ class FeatureOperations:
             logger.error(f"get_parameters error: {e}")
             return self._result(False, f"get_parameters error: {e}", SwErrors.swGeneralError)
 
+    @staticmethod
+    def _equation_texts(eq_mgr) -> List[str]:
+        return [str(eq_mgr.Equation(i) or "") for i in range(int(get_attr_or_call(eq_mgr, "GetCount") or 0))]
+
+    @staticmethod
+    def _put_equation(eq_mgr, index: int, text: str) -> bool:
+        """Replace the text of an equation in place; True when SolidWorks stored it.
+
+        IEquationMgr.Equation(Index) is an indexed property, which late-bound Python cannot assign, and
+        SetEquationAndConfigurationOption returns -1 here. Deleting and re-adding is no substitute: Add2
+        refuses while another equation references the deleted name, so the variable was lost for good."""
+        def norm(s) -> str:
+            return "".join(str(s or "").split()).lower()
+
+        try:
+            ole = eq_mgr._oleobj_
+            ole.Invoke(ole.GetIDsOfNames(0, "Equation"), 0, pythoncom.DISPATCH_PROPERTYPUT, 0, index, text)
+        except Exception as ex:
+            logger.debug(f"Equation({index}) put failed: {ex}")
+        return norm(eq_mgr.Equation(index)) == norm(text)
+
+    @staticmethod
+    def _undefined_references(texts: List[str]) -> Dict[int, set]:
+        """{equation index: names it uses that no equation defines}. Dimension names (with @) are left out."""
+        defined = {t.split("=", 1)[0].strip().strip('"').lower() for t in texts if "=" in t}
+        out = {}
+        for i, t in enumerate(texts):
+            refs = re.findall(r'"([^"]+)"', t.split("=", 1)[1]) if "=" in t else []
+            bad = {r for r in refs if "@" not in r and r.lower() not in defined
+                   and not r.lower().startswith("sw-")}  # "SW-Mass" and the like are built in
+            if bad:
+                out[i] = bad
+        return out
+
+    def _add_missing_global(self, eq_mgr, name: str, eq_text: str) -> int:
+        """Add a global variable that existing equations already reference (a model left broken by an earlier
+        delete). SolidWorks refuses any add or edit while a reference is unresolved, so every equation that
+        needs the name, directly or through another equation, is taken out, the variable is added, and they
+        are added again. Returns the new index, or -1 when this is not the case or another name is missing too."""
+        texts = self._equation_texts(eq_mgr)
+        undefined = self._undefined_references(texts)
+        if {r.lower() for refs in undefined.values() for r in refs} != {name.lower()}:
+            return -1
+        out = self._dependent_equations(texts, name)
+        for i in reversed(out):
+            eq_mgr.Delete(i)
+        added = eq_mgr.Add2(-1, eq_text, True) >= 0
+        waiting = [texts[i] for i in out]
+        progress = added
+        while waiting and progress:  # an equation can only go in after the ones it uses
+            left = [t for t in waiting if eq_mgr.Add2(-1, t, True) < 0]
+            progress, waiting = len(left) < len(waiting), left
+        if waiting:
+            raise RuntimeError("these equations could not be put back, add them again: " + "; ".join(waiting))
+        now = [t.split("=", 1)[0].strip().strip('"').lower() for t in self._equation_texts(eq_mgr)]
+        return now.index(name.lower())
+
+    @staticmethod
+    def _dependent_equations(texts: List[str], name: str) -> List[int]:
+        """Indexes (ascending) of the equations that use `name`, directly or through other equations."""
+        need, out = {name.lower()}, set()
+        while True:
+            more = {i for i, t in enumerate(texts) if i not in out and "=" in t
+                    and need & {r.lower() for r in re.findall(r'"([^"]+)"', t.split("=", 1)[1])}}
+            if not more:
+                return sorted(out)
+            out |= more
+            need |= {texts[i].split("=", 1)[0].strip().strip('"').lower() for i in more}
+
     def add_parameter(self, name: str, expression: str, units: str = "mm") -> Dict[str, Any]:
         """
         Add a new Global Variable or Equation to SolidWorks IEquationMgr.
@@ -3848,9 +3918,15 @@ class FeatureOperations:
             eq_text = f'"{clean_name}" = {clean_expr}'
             idx = eq_mgr.Add2(-1, eq_text, True)
             if idx < 0:
+                idx = self._add_missing_global(eq_mgr, clean_name, eq_text)
+            if idx < 0:
+                undefined = self._undefined_references(self._equation_texts(eq_mgr))
+                hint = (f" SolidWorks refuses new equations while existing ones reference undefined names: "
+                        f"{', '.join(sorted(set().union(*undefined.values())))}. Add those first."
+                        if undefined else "")
                 return self._result(
                     False,
-                    f"Failed to add parameter/equation '{eq_text}' (EquationMgr.Add2 returned {idx})",
+                    f"Failed to add parameter/equation '{eq_text}' (EquationMgr.Add2 returned {idx}).{hint}",
                     SwErrors.swInvalidParameter,
                 )
 
@@ -3894,45 +3970,20 @@ class FeatureOperations:
                         if lhs.lower() == clean_name.lower():
                             new_eq = f'"{lhs}" = {clean_expr}'
 
-                            def _norm(s: str) -> str:
-                                return "".join(str(s).split()).lower()
-
-                            # Try the setters in order until the stored equation text really changes;
-                            # SetEquationAndConfigurationOption silently no-ops under late binding.
-                            setters = (
-                                lambda: eq_mgr.SetEquationAndConfigurationOption(i, new_eq, 1, None),
-                                lambda: eq_mgr.SetEquationAndConfigurationOption(
-                                    i, new_eq, 1, win32com.client.VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_BSTR, [])
-                                ),
-                                lambda: setattr(eq_mgr, "Equation", (i, new_eq)),
-                                lambda: eq_mgr.SetEquation(i, new_eq) if hasattr(eq_mgr, "SetEquation") else None,
-                            )
-                            applied = False
-                            for setter in setters:
-                                try:
-                                    setter()
-                                except Exception as set_err:
-                                    logger.debug(f"set_parameter setter failed: {set_err}")
-                                if _norm(eq_mgr.Equation(i) or "") == _norm(new_eq):
-                                    applied = True
-                                    break
-                            if not applied:
-                                # Last resort: replace the equation in place (delete + re-add at same index).
-                                try:
-                                    eq_mgr.Delete(i)
-                                    eq_mgr.Add2(i, new_eq, True)
-                                    applied = _norm(eq_mgr.Equation(i) or "") == _norm(new_eq)
-                                except Exception as readd_err:
-                                    logger.debug(f"set_parameter delete/re-add failed: {readd_err}")
+                            applied = self._put_equation(eq_mgr, i, new_eq)
 
                             get_attr_or_call(doc, "EditRebuild3")
                             val = eq_mgr.Value(i)
                             if not applied:
+                                texts = self._equation_texts(eq_mgr)
+                                texts[i] = new_eq
+                                bad = sorted(set().union(*self._undefined_references(texts).values(), set()))
+                                why = f" Undefined name(s): {', '.join(bad)}." if bad else ""
                                 return self._result(
                                     False,
-                                    f"Parameter '{lhs}' could not be updated: equation is still "
+                                    f"SolidWorks did not accept '{new_eq}'.{why} Parameter '{lhs}' is unchanged: "
                                     f"'{eq_mgr.Equation(i)}' (value={val}).",
-                                    SwErrors.swGeneralError,
+                                    SwErrors.swInvalidParameter,
                                     {"index": i, "name": lhs, "expression": str(eq_mgr.Equation(i)), "value": val},
                                 )
                             return self._result(

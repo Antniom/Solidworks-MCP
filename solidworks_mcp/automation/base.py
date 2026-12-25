@@ -42,7 +42,9 @@ def is_rpc_disconnect_error(ex: Exception) -> bool:
     hresult = getattr(ex, "hresult", None)
     if hresult is None and hasattr(ex, "args") and len(ex.args) > 0 and isinstance(ex.args[0], int):
         hresult = ex.args[0]
-    if hresult in (-2147023170, -2147417848, 0x800706BA, 0x80010108, -2147417842, 0x8001010E):
+    # Compared as unsigned: pywin32 gives signed values, and the message text is localised, so on a
+    # non-English Windows only the code identifies a dead server.
+    if isinstance(hresult, int) and (hresult & 0xFFFFFFFF) in (0x800706BA, 0x800706BE, 0x80010108, 0x8001010E):
         return True
     msg = str(ex).lower()
     return (

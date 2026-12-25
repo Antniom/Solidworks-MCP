@@ -2,7 +2,7 @@
 Drawing views and annotations (one tool, `drawing_annotate`, with an `action`)
 ------------------------------------------------------------------------------
 detail_view, auxiliary_view, broken_out_section, balloons (auto), center_marks, centerlines, note,
-gtol (GD&T frame), datum, surface_finish, sheet_scale, hole_table, cut_list_table, revision_table.
+gtol (GD&T frame), datum, surface_finish, weld_symbol, sheet_scale, hole_table, cut_list_table, revision_table.
 Positions are sheet coordinates in mm (origin = lower-left corner of the sheet), like add_drawing_view.
 center / edge / points also accept MODEL points [x, y, z] (mm), converted to the sheet through the view's
 model-to-sheet transform, so callers do not have to work out where a feature lands on the sheet.
@@ -20,8 +20,12 @@ from ..core.com_compat import get_attr_or_call, get_object_member, null_dispatch
 logger = logging.getLogger(__name__)
 
 DRAWING_ACTIONS = ("detail_view", "auxiliary_view", "broken_out_section", "balloons", "center_marks", "centerlines",
-                   "note", "gtol", "datum", "surface_finish", "sheet_scale", "hole_table", "cut_list_table",
+                   "note", "gtol", "datum", "surface_finish", "weld_symbol", "sheet_scale", "hole_table", "cut_list_table",
                    "revision_table")
+# Entries of the #WELD (ISO) section of gtol.sym, written as <WELD-FILL>. The bare names of the API help are
+# stored but draw no glyph.
+_WELD = {"fillet": "FILL", "butt": "BUTT", "square_butt": "BUSQ", "v_butt": "BUSV", "bevel_butt": "BUSB",
+         "u_butt": "BUSU", "j_butt": "BUSJ", "backing": "BACK", "plug": "PLUG", "spot": "SPOT", "seam": "SEAM"}
 _GTOL = {"position": "<IGTOL-POSI>", "flatness": "<IGTOL-FLAT>", "perpendicularity": "<IGTOL-PERP>",
          "parallelism": "<IGTOL-PARAL>", "concentricity": "<IGTOL-CONC>", "circularity": "<IGTOL-CIRC>",
          "cylindricity": "<IGTOL-CYL>", "straightness": "<IGTOL-STRAIGHT>", "profile_surface": "<IGTOL-SPROF>",
@@ -84,7 +88,8 @@ class DrawingToolOperations:
                          symbol: str = "position", tolerance: Optional[str] = None,
                          datums: Optional[List[str]] = None, roughness: Optional[str] = None,
                          edge: Optional[List[float]] = None, template: Optional[str] = None,
-                         unit: Optional[str] = None) -> Dict:
+                         unit: Optional[str] = None, size: Optional[str] = None, length: Optional[str] = None,
+                         both_sides: bool = False, all_around: bool = False, field_weld: bool = False) -> Dict:
         action = str(action or "").lower()
         if action not in DRAWING_ACTIONS:
             return self._result(False, f"action must be one of: {', '.join(DRAWING_ACTIONS)}", SwErrors.swInvalidParameter)
@@ -267,6 +272,29 @@ class DrawingToolOperations:
                 doc.ClearSelection2(True)
                 return self._result(bool(sf), f"Surface finish {'added' if sf else 'not added'}",
                                     SwErrors.swSuccess if sf else SwErrors.swFeatureError, {"roughness": roughness or "Ra 3.2"})
+            if action == "weld_symbol":
+                if xm is None or ym is None:
+                    raise ValueError("weld_symbol needs edge (the joint), x, y")
+                weld = "fillet" if symbol == "position" else str(symbol).lower()  # "position" is the gtol default
+                if weld not in _WELD:
+                    raise ValueError(f"symbol must be one of: {', '.join(_WELD)}")
+                select_edge_in_view()
+                ws = get_attr_or_call(doc, "InsertWeldSymbol3")
+                if ws is None:
+                    return self._result(False, "weld symbol was not created", SwErrors.swFeatureError)
+                for top in ((True, False) if both_sides else (True,)):
+                    ws.SetText(top, str(size or ""), f"<WELD-{_WELD[weld]}>", str(length or ""), "", 1)
+                ws.SetSymmetric(1 if both_sides else 3)  # else: dashed identification line below
+                ws.SetPeripheral(bool(all_around))
+                ws.SetFieldWeld(2 if field_weld else 1)
+                if text:
+                    ws.SetProcess(True, str(text), False)
+                self._annotation_at(ws, xm, ym)
+                doc.ClearSelection2(True)
+                got = str(ws.GetText(2) or "")  # swWeldSymbolTextAbove
+                ok = bool(got) and int(get_attr_or_call(v, "GetWeldSymbolCount") or 0) > 0 if v is not None else bool(got)
+                return self._result(ok, f"Weld symbol {weld} {size or ''} " + ("added" if ok else "has no symbol text"),
+                                    SwErrors.swSuccess if ok else SwErrors.swFeatureError, {"symbol": weld, "stored": got})
             if action == "sheet_scale":
                 if not scale or len(scale) != 2:
                     raise ValueError("sheet_scale needs scale [numerator, denominator], e.g. [1, 2]")

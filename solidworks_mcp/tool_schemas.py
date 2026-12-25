@@ -992,9 +992,11 @@ def _build_tools() -> List[Tool]:
             description=("Direct editing of faces (also on imported bodies without history): action 'delete' removes "
                          "faces (patch closes the gap from the neighbours, fill fills it, none leaves a surface); "
                          "'offset' moves faces along their normals by distance (negative = inwards); 'translate' moves "
-                         "faces by [dx, dy, dz] - e.g. stretch a bought STEP part."),
+                         "faces by [dx, dy, dz] - e.g. stretch a bought STEP part; 'replace' puts the surface body picked in "
+                         "targets in place of faces."),
             inputSchema={"type": "object", "properties": {
-                "action": {"type": "string", "enum": ["delete", "offset", "translate"]},
+                "action": {"type": "string", "enum": ["delete", "offset", "translate", "replace"]},
+                "targets": {"type": "array", "items": _MODEL_REF, "minItems": 1, "description": "replace: faces of the replacement surface body"},
                 "faces": {"type": "array", "items": _MODEL_REF, "minItems": 1, "description": _MODEL_REF_HINT}, "distance": {"type": "number"}, "translate": _PT3,
                 "patch": {"type": "string", "enum": ["patch", "fill", "fill_tangent", "none"], "default": "patch"},
                 "reverse": {"type": "boolean", "default": False}, "unit": {"type": "string", "enum": ["mm", "inch", "m", "cm"]}},
@@ -1006,7 +1008,8 @@ def _build_tools() -> List[Tool]:
                 "{\"face\": [x, y, z]}):\n"
                 "- extrude: sketch (open or closed), depth, both_directions, reverse.\n"
                 "- revolve: sketch with a centreline, angle (deg).\n"
-                "- loft: profiles (sketch names in order). sweep: sketch (profile) + path.\n"
+                "- loft: profiles (sketch names in order). boundary: profiles (direction 1, 2-3 sketches) and optional "
+                "profiles2 (direction 2, touching them). sweep: sketch (profile) + path.\n"
                 "- planar: a closed sketch, or edges forming a closed loop.\n"
                 "- offset: faces, distance (0 = copy), reverse.\n"
                 "- fill: edges bounding a gap (patch), form_solid, merge.\n"
@@ -1023,9 +1026,10 @@ def _build_tools() -> List[Tool]:
                 "type": "object",
                 "properties": {
                     "kind": {"type": "string", "enum": ["extrude", "revolve", "loft", "sweep", "planar", "offset", "fill",
-                                                        "ruled", "knit", "trim", "extend", "thicken", "cut"]},
+                                                        "ruled", "knit", "trim", "extend", "thicken", "cut", "boundary"]},
                     "sketch": {"type": "string"}, "path": {"type": "string"},
                     "profiles": {"type": "array", "items": {"type": "string"}, "minItems": 2},
+                    "profiles2": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 3},
                     "faces": {"type": "array", "items": _MODEL_REF, "minItems": 1, "description": _MODEL_REF_HINT},
                     "edges": {"type": "array", "items": _MODEL_REF, "minItems": 1, "description": _MODEL_REF_HINT},
                     "remove": {"type": "array", "items": _PT3, "minItems": 1},
@@ -1162,6 +1166,8 @@ def _build_tools() -> List[Tool]:
                 "- note: text, x, y. gtol: symbol (position, flatness, perpendicularity, ...), tolerance "
                 "('0.05' or '<MOD-DIAM>0.1<MOD-MMC>'), datums, x, y, optional edge to attach.\n"
                 "- datum: edge, label, x, y. surface_finish: roughness ('Ra 1.6'), x, y, optional edge.\n"
+                "- weld_symbol: edge (the joint), x, y, symbol (fillet, butt, square_butt, v_butt, bevel_butt, u_butt, j_butt, "
+                "backing, plug, spot, seam), size ('a5'), length, both_sides, all_around, field_weld, text (process/tail).\n"
                 "- sheet_scale: scale [num, den].\n"
                 "- hole_table: edge = the datum origin vertex, points = a point on the face the holes go through, x, y.\n"
                 "- cut_list_table (weldment views), revision_table: x, y; optional template."),
@@ -1170,7 +1176,7 @@ def _build_tools() -> List[Tool]:
                 "properties": {
                     "action": {"type": "string", "enum": ["detail_view", "auxiliary_view", "broken_out_section", "balloons",
                                                           "center_marks", "centerlines", "note", "gtol", "datum",
-                                                          "surface_finish", "sheet_scale", "hole_table", "cut_list_table",
+                                                          "surface_finish", "weld_symbol", "sheet_scale", "hole_table", "cut_list_table",
                                                           "revision_table"]},
                     "view": {"type": "string", "description": "Drawing view name (default: the first view)"},
                     "x": {"type": "number"}, "y": {"type": "number"},
@@ -1184,6 +1190,9 @@ def _build_tools() -> List[Tool]:
                     "symbol": {"type": "string", "default": "position"}, "tolerance": {"type": "string"},
                     "datums": {"type": "array", "items": {"type": "string"}, "maxItems": 3},
                     "roughness": {"type": "string"}, "template": {"type": "string"},
+                    "size": {"type": "string"}, "length": {"type": "string"},
+                    "both_sides": {"type": "boolean", "default": False}, "all_around": {"type": "boolean", "default": False},
+                    "field_weld": {"type": "boolean", "default": False},
                     "unit": {"type": "string", "enum": ["mm", "inch", "m", "cm"]}
                 },
                 "required": ["action"],

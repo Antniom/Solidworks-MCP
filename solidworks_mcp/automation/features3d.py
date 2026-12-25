@@ -553,9 +553,10 @@ class Feature3DOperations:
 
     def face_edit(self, action: str, faces: List[Dict[str, Any]], distance: Optional[float] = None,
                   translate: Optional[List[float]] = None, patch: str = "patch", reverse: bool = False,
-                  unit: Optional[str] = None) -> Dict:
+                  unit: Optional[str] = None, targets: Optional[List[Dict[str, Any]]] = None) -> Dict:
         """action delete: delete faces (patch / fill / none). action offset: move faces by distance along
-        their normals. action translate: move faces by a vector."""
+        their normals. action translate: move faces by a vector. action replace: replace faces by the surface
+        faces in targets."""
         try:
             doc, err = self._part_doc()
             if err:
@@ -563,6 +564,18 @@ class Feature3DOperations:
             action = str(action or "").lower()
             if not faces:
                 return self._result(False, "face_edit needs faces", SwErrors.swInvalidParameter)
+            if action == "replace":
+                if not targets:
+                    return self._result(False, "replace needs targets: faces of the replacement surface body",
+                                        SwErrors.swInvalidParameter)
+                sel = self._select_model_refs(list(faces) + list(targets), unit,
+                                              marks=[1] * len(faces) + [2] * len(targets))
+                if sel:
+                    return sel
+                return self._run_feature(doc, "Replace face", lambda: get_attr_or_call(doc, "InsertFeatureReplaceFace"),
+                                         "The replacement surface must be a surface body that covers the whole face and "
+                                         "meets the neighbouring faces when they are extended.",
+                                         {"faces": len(faces), "targets": len(targets)})
             sel = self._select_model_refs(list(faces), unit, marks=[0 if action == "delete" else 1] * len(faces))
             if sel:
                 return sel
@@ -589,6 +602,6 @@ class Feature3DOperations:
                 params = win32com.client.VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_R8, v)
                 return self._run_feature(doc, "Move face (translate)", lambda: fm.InsertMoveFace3(
                     1, False, 0.0, 0.0, params, _null_var(), 0, 0.0), extra={"translate": translate})
-            return self._result(False, "action must be delete, offset or translate", SwErrors.swInvalidParameter)
+            return self._result(False, "action must be delete, offset, translate or replace", SwErrors.swInvalidParameter)
         except Exception as e:
             return self._err(e, "face_edit")

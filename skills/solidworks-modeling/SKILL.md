@@ -93,9 +93,9 @@ wrong way, shows up here first.
   `diameter`, `depth`/`through`), `reference_geometry` (`axis` / `point` / `coordinate_system`),
   `body_edit` (`split` with a plane `tool`, `delete`, `keep`), `curve` (`helix`/`spiral` around a sketch
   circle, `split_line`, `projected`, `composite`, `xyz`), `wrap` (sketch onto a face: emboss/deboss/scribe),
-  `face_edit` (`delete` / `offset` / `translate` faces, also on imported STEP bodies). Each reports the
+  `face_edit` (`delete` / `offset` / `translate` / `replace` faces, also on imported STEP bodies). Each reports the
   feature name and the volume and body-count change.
-- **Surfaces:** `surface` with `kind` = extrude / revolve / loft / sweep / planar / offset / fill / ruled /
+- **Surfaces:** `surface` with `kind` = extrude / revolve / loft / boundary / sweep / planar / offset / fill / ruled /
   knit (`form_solid` closes a watertight set into a solid) / trim (`sketch` = trim line facing the surface,
   `remove` = a point on each piece to delete) / extend / thicken / cut (a surface cuts the solid).
 - **Sheet metal extras:** `sheet_metal_edit` `hem` (edges), `sketched_bend` / `jog` (a line sketched ON the

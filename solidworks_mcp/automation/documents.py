@@ -19,6 +19,13 @@ from ..core.com_compat import byref_int, get_attr_or_call, open_doc6, describe_l
 logger = logging.getLogger(__name__)
 
 
+def _file_tail(path: str, size: int = 400) -> str:
+    with open(path, "rb") as fh:
+        fh.seek(0, os.SEEK_END)
+        fh.seek(max(0, fh.tell() - size))
+        return fh.read().decode("latin-1")
+
+
 class DocumentOperations:
     """
     Mixin class for document operations
@@ -475,6 +482,13 @@ class DocumentOperations:
                         and "ADVANCED_FACE" not in head:
                     hint = (" The file contains only wireframe curves (no solid or surface bodies), so there "
                             "is nothing SolidWorks can import as a part.")
+                elif os.path.splitext(filepath)[1].lower() in (".step", ".stp"):
+                    if "ISO-10303-21" not in head[:2000]:
+                        hint = " The file is not a STEP file (no ISO-10303-21 header): write or download it again."
+                    elif "END-ISO-10303-21" not in _file_tail(filepath):
+                        hint = " The file is cut off (no END-ISO-10303-21 at the end): write or download it again."
+                    elif "TESSELLATED_" in head and "MANIFOLD_SOLID_BREP" not in head and "ADVANCED_FACE" not in head:
+                        hint = " The file holds a tessellated mesh, no exact solids: export it as a B-rep solid."
             except Exception:
                 pass
             return None, (
@@ -619,6 +633,10 @@ class DocumentOperations:
 
             want = os.path.normcase(os.path.abspath(filepath))
             if _active_path() != want:
+                try:
+                    doc.Visible = True  # loaded without a window (component, closed window): it cannot be activated
+                except Exception as vis_ex:
+                    logger.debug(f"show {title}: {vis_ex}")
                 for name in (title, os.path.basename(filepath), filepath):
                     try:
                         self._sw_app.ActivateDoc3(name, False, 2, byref_int(0))  # 2 = don't rebuild
@@ -731,6 +749,12 @@ class DocumentOperations:
                     ok = bool(doc.Extension.SaveAs(filepath, 0, 1 | 2, empty_export, errors, warnings))
                 except Exception as e2:
                     detail += f"; Extension.SaveAs: {e2}"
+            if not ok and not getattr(errors, "value", 0):
+                # SaveAs3 can return False without an error code (Dec 2026 report, SW 2026 STEP export)
+                try:
+                    ok = bool(doc.SaveAs4(filepath, 0, 1 | 2, errors, warnings))
+                except Exception as e3:
+                    detail += f"; SaveAs4: {e3}"
         finally:
             for pref, val in restore.items():
                 try:

@@ -9,6 +9,7 @@ the handful of tools that need custom glue, and the MCP request handlers.
 
 import os
 import io
+import re
 import sys
 import asyncio
 import threading
@@ -40,6 +41,7 @@ import datetime
 
 from . import __version__
 from .automation import SolidWorksAutomation
+from .automation.base import find_sldworks_pids
 from .constants import SwErrors, SwDocumentTypes
 from .config import get_config
 from .tool_schemas import tool_definitions, validate_tool_arguments, length_unit_arguments
@@ -856,10 +858,12 @@ def _edge_analysis_handler(face_path: str) -> Dict[str, Any]:
         edges = list(get_attr_or_call(faces[idx], "GetEdges") or [])
         scope = face_path
     else:
+        if sw_automation.get_document_type(doc) != "Part":
+            return sw_automation._not_a_part()
         bodies = get_attr_or_call(doc, "GetBodies2", 0, False) or []
         if not bodies:
             return {"success": False, "message": "No solid body in the active document.",
-                    "error_code": int(SwErrors.swGeneralError), "error_name": "swGeneralError"}
+                    "error_code": int(SwErrors.swInvalidCall), "error_name": "swInvalidCall"}
         edges = list(get_attr_or_call(bodies[0], "GetEdges") or [])
 
     rows = []
@@ -1121,7 +1125,7 @@ _TOOL_HANDLERS: Dict[str, Callable[[dict], Dict[str, Any]]] = {
     'surface': _auto('surface', 'kind', 'sketch', 'profiles', 'path', 'faces', 'edges', 'tool', 'remove', 'depth',
                      'distance', ('angle', 360.0), 'thickness', ('side', 'one'), ('both_directions', False),
                      ('reverse', False), ('form_solid', False), ('merge', True), ('closed', False), ('linear', False),
-                     'unit'),
+                     'unit', 'profiles2'),
     'sheet_metal_edit': _auto('sheet_metal_edit', 'action', 'edges', 'faces', 'sketch', 'face', ('hem_type', 'closed'),
                               ('position', 'inside'), ('length', 10.0), ('gap', 0.5), ('angle', 90.0), 'radius',
                               ('offset', 10.0), 'thickness', ('reverse', False), 'unit'),
@@ -1138,7 +1142,8 @@ _TOOL_HANDLERS: Dict[str, Callable[[dict], Dict[str, Any]]] = {
                            'components', ('reverse', False), 'unit'),
     'drawing_annotate': _auto('drawing_annotate', 'action', 'view', 'x', 'y', 'center', 'radius', 'points', 'scale',
                               'label', 'text', 'depth', ('symbol', 'position'), 'tolerance', 'datums', 'roughness',
-                              'edge', 'template', 'unit'),
+                              'edge', 'template', 'unit', 'size', 'length', ('both_sides', False),
+                              ('all_around', False), ('field_weld', False)),
     'fea_setup': _auto('fea_setup', 'action', 'direction', 'value', 'faces', 'axis', 'targets', ('contact_type', 'bonded'),
                        'rpm', 'study_name', 'unit'),
     'motion_study': _auto('motion_study', 'action', 'name', ('study_type', 'animation'), 'duration', ('motor', 'rotary'),
@@ -1146,7 +1151,8 @@ _TOOL_HANDLERS: Dict[str, Callable[[dict], Dict[str, Any]]] = {
                           ('frame_count', 24), 'filepath', 'time', 'unit'),
     'sustainability': _auto('sustainability', 'action', 'inputs', 'material_class', 'query', 'filepath',
                             ('report_type', 'docx'), ('overwrite', False)),
-    'face_edit': _auto('face_edit', 'action', 'faces', 'distance', 'translate', ('patch', 'patch'), ('reverse', False), 'unit'),
+    'face_edit': _auto('face_edit', 'action', 'faces', 'distance', 'translate', ('patch', 'patch'), ('reverse', False), 'unit',
+                       'targets'),
     'sketch_edit': _auto('sketch_edit', 'action', 'entities', 'model_entities', 'radius', 'distance', 'distance2',
                          'angle', ('chamfer_type', 'equal_distance'), ('both_directions', False), ('chain', True),
                          ('cap_ends', False), ('construction', False), ('reverse', False), ('inner_loops', True),
@@ -1364,7 +1370,7 @@ def _execute_tool_on_sta_inner(name: str, arguments: dict, tid: int) -> Tuple[Di
             pass
 
     sw_automation._sketch_closed_pre_vol = None
-    result = _dispatch_tool(name, arguments)
+    result = _explain_lost_solidworks(name, _dispatch_tool(name, arguments))
     # A sketch-consuming tool re-reads the starting volume once the sketch is closed, at the same
     # (high) accuracy as the "after" reading; use it so both ends of the delta match (MCP-038).
     if getattr(sw_automation, "_sketch_closed_pre_vol", None) is not None:
@@ -1428,6 +1434,11 @@ _REBUILD_HEAVY_TOOLS = frozenset({
     "loft", "sweep", "rib", "draft", "cosmetic_thread", "thread", "body_edit", "curve", "wrap", "face_edit", "surface",
     "sheet_metal_edit", "weldment", "mold", "assembly_edit", "advanced_mate", "evaluate", "fea_setup",
     "drawing_annotate", "sketch_edit",
+    # Any feature on a heavy part (or on a PC short of memory) can rebuild for over 60 s (Dec 2026 reports)
+    "extrude_sketch", "cut_extrude", "revolve_sketch", "fillet_edges", "chamfer_edges", "create_shell", "sweep_tube",
+    "combine_bodies", "create_pattern", "create_hole_wizard", "hole_linear", "scale_body", "flange", "sheet_metal_face",
+    "sheet_metal_cut", "set_sheet_metal_thickness", "create_reference_plane", "reference_geometry", "close_sketch",
+    "manage_parameters", "get_simulation_results", "list_topology", "inspect_topology", "measure_entities",
     "sustainability",  # recalculates through the GaBi engine, once or twice per call
 })
 
@@ -1486,16 +1497,18 @@ def get_tool_timeout(tool_name: str, cfg: Any, arguments: Optional[dict] = None)
         "create_drawing_from_model",
         "connect_solidworks",
         "execute_code",
-        "capture_viewport",
-        "find_related_files",
     ):
         return float(getattr(cfg, "open_save_timeout", 120.0))
+    elif tool_name in ("capture_viewport", "find_related_files"):
+        # The .NET runner may need 90 s to start on a cold or busy PC, before the work itself.
+        return float(getattr(cfg, "open_save_timeout", 120.0)) + 90.0
     elif tool_name == "restart_solidworks":
         try:
             wait = float((arguments or {}).get("timeout_s") or 90.0)
         except (TypeError, ValueError):
             wait = 90.0
-        return wait + 240.0  # exit wait + terminate + launch of a fresh SolidWorks
+        # exit wait + terminate + launch of a fresh SolidWorks
+        return wait + 120.0 + float(getattr(cfg, "startup_timeout", 180.0))
     elif tool_name in ("export_drawing",):
         return float(getattr(cfg, "export_timeout", 180.0))
     elif tool_name in ("mesh_and_run_simulation", "get_thermal_results") or (
@@ -1511,6 +1524,34 @@ def get_tool_timeout(tool_name: str, cfg: Any, arguments: Optional[dict] = None)
         return max(float(getattr(cfg, "default_timeout", 60.0)), 150.0)
     else:
         return float(getattr(cfg, "default_timeout", 60.0))
+
+
+def _startup_allowance(cfg: Any) -> float:
+    """Extra seconds for a call that may have to start SolidWorks first. Any tool auto-connects, and a
+    cold start alone outlasted the 60 s limit of list_open_documents, get_document_info, ..."""
+    pid = getattr(sw_automation, "_connected_pid", None)
+    if getattr(sw_automation, "_connected", False) and (not pid or pid in find_sldworks_pids()):
+        return 0.0
+    return float(getattr(cfg, "startup_timeout", 180.0)) + 30.0
+
+
+_DEAD_COM_RE = re.compile(r"SldWorks\.Application\.\w+|-2147023174|-2147023170|-2147417848")
+
+
+def _explain_lost_solidworks(name: str, result: Any) -> Any:
+    """Say that SolidWorks is gone instead of passing on 'Error: SldWorks.Application.CloseDoc' or a raw
+    RPC code. Runs on the STA thread; is_connected decides, the message pattern alone does not."""
+    if not isinstance(result, dict) or result.get("success", True):
+        return result
+    msg = str(result.get("message") or "")
+    if not _DEAD_COM_RE.search(msg) or sw_automation.is_connected:
+        return result
+    logger.error(f"SolidWorks was lost during '{name}': {msg}")
+    if "-2147023170" in msg:  # died during this very call: worth a report. Already dead before: not.
+        _auto_report(name, {}, f"SolidWorks terminated during the call: {msg}", int(SwErrors.swOperationFailed), None)
+    return {**result, "error_code": int(SwErrors.swConnectionError), "error_name": "swConnectionError",
+            "message": f"SolidWorks closed or crashed, so '{name}' did not complete. Unsaved changes are lost. Call the "
+                       f"tool again to start SolidWorks, then reopen the document. (COM: {msg})"}
 
 
 def _auto_report(tool: str, arguments: Any, message: str, error_code: Any, sw_ver: Optional[str],
@@ -1588,7 +1629,7 @@ async def call_tool(
             act_doc = None
             tid = new_worker.thread_id
         else:
-            timeout = get_tool_timeout(name, cfg, arguments)
+            timeout = get_tool_timeout(name, cfg, arguments) + _startup_allowance(cfg)
             watchdog_timeout = float(getattr(cfg, "watchdog_timeout", 4.0))
             sta = get_sta_worker()
             result, sw_ver, act_doc, tid = await sta.run_async(

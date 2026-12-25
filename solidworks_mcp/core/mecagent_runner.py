@@ -28,6 +28,8 @@ import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from .fs_policy import default_output_dir
+
 logger = logging.getLogger(__name__)
 
 RUNNER_NOT_INSTALLED_MESSAGE = (
@@ -65,6 +67,19 @@ def _dotnet_roots() -> List[Path]:
             seen.add(k)
             out.append(r)
     return out
+
+
+def _runner_environment() -> Dict[str, str]:
+    """The server's environment plus DOTNET_ROOT. Some MCP clients start servers with a stripped
+    environment; without ProgramFiles the .NET host stops with 'the default install location cannot be
+    obtained' although .NET is installed."""
+    env = dict(os.environ)
+    if not env.get("DOTNET_ROOT"):
+        roots = _dotnet_roots() + [Path(os.environ.get("SystemDrive") or "C:") / "/Program Files/dotnet"]
+        root = next((r for r in roots if (r / "host" / "fxr").is_dir()), None)
+        if root:
+            env["DOTNET_ROOT"] = str(root)
+    return env
 
 
 def missing_dotnet_frameworks(runner_exe: str) -> Optional[str]:
@@ -752,6 +767,7 @@ class MecAgentRunnerBridge:
                     close_fds=False,
                     creationflags=creation_flags,
                     cwd=self._bin_dir,
+                    env=_runner_environment(),
                 )
             except Exception:
                 for fd in (r_in, w_in, r_out, w_out):
@@ -1382,13 +1398,21 @@ class MecAgentRunnerBridge:
                 "message": f"Cannot capture views: SolidWorks is not bound ({bind_res.get('error') or 'no running instance'}).",
             }
 
-        resp = self._request(
-            {
-                "type": "captureViews",
-                "id": f"views_{uuid.uuid4().hex[:8]}",
-            },
-            timeout=timeout,
-        )
+        def request():
+            return self._request({"type": "captureViews", "id": f"views_{uuid.uuid4().hex[:8]}"}, timeout=timeout)
+
+        try:
+            resp = request()
+        except RuntimeError as ex:
+            if "pipe closed" not in str(ex):
+                raise
+            # The runner process died (seen on a PC with under 1 GB free). A capture changes nothing: start over once.
+            logger.warning(f"runner lost during captureViews, retrying once: {ex}")
+            self.shutdown()
+            bind_res = self.ensure_bound(pid=pid)
+            if not bind_res.get("success"):
+                raise
+            resp = request()
 
         if not resp.get("success"):
             return {
@@ -1397,7 +1421,7 @@ class MecAgentRunnerBridge:
                 "elapsedMs": resp.get("elapsedMs", 0),
             }
 
-        out_dir = Path(save_dir) if save_dir else (Path.cwd() / "artifacts" / "mecagent_views")
+        out_dir = Path(save_dir) if save_dir else Path(default_output_dir("captures"))
         out_dir.mkdir(parents=True, exist_ok=True)
         ts = int(time.time() * 1000)
 

@@ -72,7 +72,19 @@ class FakeSolidWorksModal:
         while time.time() < deadline and _u32.IsWindowEnabled(self.frame):
             time.sleep(0.05)  # the MessageBox disables its owner once it is up
         assert not _u32.IsWindowEnabled(self.frame), "MessageBox did not come up"
+        while time.time() < deadline and not self._box_visible():
+            time.sleep(0.02)  # the owner is disabled a moment before the box is shown
         return self
+
+    def _box_visible(self) -> bool:
+        found = []
+
+        def check(hwnd, _):
+            if hwnd != self.frame and _u32.IsWindowVisible(hwnd):
+                found.append(hwnd)
+            return True
+        _u32.EnumThreadWindows(self.thread_id, _ENUM_THREAD_WNDPROC(check), 0)
+        return bool(found)
 
     def alive(self) -> bool:
         return self._thread.is_alive()

@@ -1,7 +1,7 @@
 """
 Surface modelling (one tool, `surface`, with a `kind`)
 ------------------------------------------------------
-extrude / revolve / loft / sweep / planar / offset / fill / ruled surfaces, knit (optionally into a
+extrude / revolve / loft / sweep / boundary / planar / offset / fill / ruled surfaces, knit (optionally into a
 solid), trim, extend, thicken (boss) and cut with a surface. Requested in the 30 Nov feature report
 ("Surfaces tab has 0% coverage"). Selection marks follow the SOLIDWORKS API help for each method.
 """
@@ -19,7 +19,7 @@ from ..core.com_compat import get_attr_or_call
 logger = logging.getLogger(__name__)
 
 SURFACE_KINDS = ("extrude", "revolve", "loft", "sweep", "planar", "offset", "fill", "ruled", "knit", "trim",
-                 "extend", "thicken", "cut")
+                 "extend", "thicken", "cut", "boundary")
 _THICKEN_SIDE = {"one": 0, "two": 1, "both": 2}
 
 
@@ -43,7 +43,7 @@ class SurfaceOperations:
                 distance: Optional[float] = None, angle: float = 360.0, thickness: Optional[float] = None,
                 side: str = "one", both_directions: bool = False, reverse: bool = False,
                 form_solid: bool = False, merge: bool = True, closed: bool = False, linear: bool = False,
-                unit: Optional[str] = None) -> Dict:
+                unit: Optional[str] = None, profiles2: Optional[List[str]] = None) -> Dict:
         kind = str(kind or "").lower()
         if kind not in SURFACE_KINDS:
             return self._result(False, f"kind must be one of: {', '.join(SURFACE_KINDS)}", SwErrors.swInvalidParameter)
@@ -92,6 +92,23 @@ class SurfaceOperations:
                 for i, p in enumerate(profiles):
                     sel_sketch(p, i > 0, 1)
                 build = lambda: doc.InsertLoftRefSurface2(bool(closed), True, False, 1.0, 0, 0)  # noqa: E731
+            elif kind == "boundary":
+                need(profiles and len(profiles) >= 2, "boundary needs at least two profiles (direction 1)")
+                need(len(profiles) <= 3 and len(profiles2 or []) <= 3, "boundary takes up to 3 curves per direction")
+                dirs = [list(profiles), list(profiles2 or [])]
+                doc.ClearSelection2(True)
+                for di, curves in enumerate(dirs):
+                    for i, p in enumerate(curves):
+                        # marks from the InsertNetBlend2 help: 8193/16385/24577 direction 1, +1 for direction 2
+                        sel_sketch(p, bool(di or i), 8193 + 8192 * i + di)
+
+                def build():
+                    for di, curves in enumerate(dirs):
+                        for i in range(len(curves)):
+                            fm.SetNetBlendCurveData(di, i, 0, 0.0, 1.0, True)
+                        fm.SetNetBlendDirectionData(di, 32, 0, False, False)
+                    return fm.InsertNetBlend2(2, len(dirs[0]), len(dirs[1]), False, 0.0001, False, bool(merge), True, True,
+                                              False, -1.0, -1.0, False, -1, False, False, -1.0, False, -1.0, True, False)
             elif kind == "sweep":
                 doc.ClearSelection2(True)
                 sel_sketch(sketch, False, 1)
@@ -195,6 +212,8 @@ class SurfaceOperations:
                                     {"extrude": "Select a sketch (open or closed).",
                                      "revolve": "The sketch needs a centreline to revolve about.",
                                      "fill": "Pick every edge of the closed boundary.",
+                                     "boundary": "Direction 2 curves must touch every direction 1 curve; add Pierce/Coincident "
+                                                 "relations.",
                                      "knit": "The surfaces must share edges (gaps under 0.1 mm).",
                                      "trim": "The remove points must lie on the split pieces.",
                                      "cut": "The surface must cut fully through the body; try reverse=true.",

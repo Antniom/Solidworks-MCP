@@ -1217,6 +1217,14 @@ class InspectionOperations:
     # Compact Token-Saving Topology Helpers & Showcase Rendering (lminventor)
     # ========================================================================
 
+    def _not_a_part(self) -> Dict[str, Any]:
+        """Body tables exist for parts only (GetBodies2 is a part member)."""
+        return self._result(
+            False,
+            "This tool lists the bodies of a part, and the active document is not a part. Open the component's part "
+            "with open_document (list_components gives its path), or pick faces in the assembly with select.",
+            SwErrors.swInvalidDocumentType)
+
     def list_faces(
         self,
         body_index: int = 1,
@@ -1232,6 +1240,8 @@ class InspectionOperations:
             if err:
                 return err
 
+            if self.get_document_type(doc) != "Part":
+                return self._not_a_part()
             bodies = get_attr_or_call(doc, "GetBodies2", 0, False) or []
             if not bodies:
                 return self._result(False, "No solid bodies in active document.", SwErrors.swInvalidCall)
@@ -1319,6 +1329,8 @@ class InspectionOperations:
             if err:
                 return err
 
+            if self.get_document_type(doc) != "Part":
+                return self._not_a_part()
             bodies = get_attr_or_call(doc, "GetBodies2", 0, False) or []
             if not bodies:
                 return self._result(False, "No solid bodies in active document.", SwErrors.swInvalidCall)
@@ -1411,6 +1423,8 @@ class InspectionOperations:
             if err:
                 return err
 
+            if self.get_document_type(doc) != "Part":
+                return self._not_a_part()
             bodies = get_attr_or_call(doc, "GetBodies2", 0, False) or []
             if not bodies or body_index < 1 or body_index > len(bodies):
                 return self._result(False, "Invalid body_index or no solid bodies.", SwErrors.swInvalidParameter)
@@ -1495,6 +1509,8 @@ class InspectionOperations:
             if err:
                 return err
 
+            if self.get_document_type(doc) != "Part":
+                return self._not_a_part()
             bodies = get_attr_or_call(doc, "GetBodies2", 0, False) or []
             if not bodies or body_index < 1 or body_index > len(bodies):
                 return self._result(False, "Invalid body_index or no solid bodies.", SwErrors.swInvalidParameter)

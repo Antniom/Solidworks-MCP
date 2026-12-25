@@ -74,6 +74,7 @@ export_drawing {"filepath": "C:/Projects/Gearbox_Assembly_Drawing.dxf"}
 ## Views and annotations
 `drawing_annotate` adds detail views (center, radius, x, y, label, scale), auxiliary views (edge on a slanted
 edge), broken-out sections (outline points, depth), auto balloons (after insert_bom_table), center marks,
-centerlines (two edges), notes, GD&T frames (symbol, tolerance, datums), datum tags, surface finish, sheet
+centerlines (two edges), notes, GD&T frames (symbol, tolerance, datums), datum tags, surface finish, weld symbols
+(edge = the joint, symbol, size, length, both_sides, all_around, field_weld, text = process), sheet
 scale, hole tables (datum vertex + the face the holes go through), cut-list and revision tables. Positions
 are sheet mm; center/edge/points may also be MODEL points [x, y, z], converted through the view.

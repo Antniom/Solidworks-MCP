@@ -36,6 +36,27 @@ def default_output_dir(sub: str = "") -> str:
     return tempfile.gettempdir()
 
 
+def toolbox_data_dirs() -> List[str]:
+    """Toolbox data folders to try, best first: SW_MCP_TOOLBOX_DIR, the location SOLIDWORKS has in the
+    registry (newest version first; a second install uses e.g. 'C:\\SOLIDWORKS Data (2)'), the default."""
+    out = [p.strip().strip('"') for p in (os.environ.get(TOOLBOX_DIR_ENV) or "").split(os.pathsep)]
+    try:
+        import winreg
+        for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+            for year in range(2040, 2017, -1):
+                try:
+                    with winreg.OpenKey(hive, rf"SOFTWARE\SolidWorks\SOLIDWORKS {year}\General") as key:
+                        out.append(str(winreg.QueryValueEx(key, "Toolbox Data Location")[0]))
+                except OSError:
+                    continue
+    except ImportError:
+        pass
+    out.append(r"C:\SOLIDWORKS Data")
+    seen: Set[str] = set()
+    return [p for p in (os.path.expandvars(os.path.expanduser(d)).rstrip("\\/") for d in out if d)
+            if not (p.lower() in seen or seen.add(p.lower()))]
+
+
 class FileSystemPolicy:
     """
     Enforces safe filesystem access boundaries for SolidWorks operations.
@@ -83,11 +104,8 @@ class FileSystemPolicy:
         if os.path.exists(legacy_test_dir):
             roots.append(legacy_test_dir)
         # SOLIDWORKS Toolbox data folder (library parts opened and inserted read-only, MCP-076).
-        # Default install location plus an override for a custom Toolbox location.
-        roots.append(r"C:\SOLIDWORKS Data")
-        for extra in (os.environ.get(TOOLBOX_DIR_ENV) or "").split(os.pathsep):
-            if extra.strip():
-                roots.append(os.path.expandvars(os.path.expanduser(extra.strip().strip('"'))))
+        # Registered and default locations plus an override for a custom Toolbox location.
+        roots.extend(toolbox_data_dirs())
         # Project folders elsewhere (another drive, a network share): SW_MCP_ALLOWED_DIRS=D:\Work;E:\CAD
         for extra in (os.environ.get(ALLOWED_DIRS_ENV) or "").split(os.pathsep):
             if extra.strip():
