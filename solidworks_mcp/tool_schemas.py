@@ -1337,7 +1337,7 @@ def _build_tools() -> List[Tool]:
         ),
         Tool(
             name="cam",
-            description=("SOLIDWORKS CAM on the active part or assembly (the add-in loads by itself). 'status' lists machine, stock, "
+            description=("SOLIDWORKS CAM on the active part (the add-in loads by itself). 'status' lists machine, stock, "
                          "post, features and operations with tools and times; 'extract_features' recognises holes, pockets, "
                          "slots...; 'operation_plan' picks operations and tools (regenerate=true replaces existing ones); "
                          "'toolpaths'; 'run' = these three; 'post' writes the NC program to filepath. Machine, stock and post "

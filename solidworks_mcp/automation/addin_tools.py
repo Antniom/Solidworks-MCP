@@ -106,12 +106,12 @@ def _enumerated(enum: Any) -> List[ByName]:
 class AddinToolOperations:
     """Mixin: cam, flow_simulation."""
 
-    def _addin_document(self, what: str) -> Any:
+    def _addin_document(self, what: str, kinds: tuple = ("Part", "Assembly")) -> Any:
         doc, err = self.get_active_doc()
         if err:
             raise AddinError(err.get("message") or "no document open", err.get("error_code") or SwErrors.swNoActiveDocument)
-        if self.get_document_type(doc) not in ("Part", "Assembly"):
-            raise AddinError(f"{what} works on a part or an assembly", SwErrors.swInvalidDocumentType)
+        if self.get_document_type(doc) not in kinds:
+            raise AddinError(f"{what} works on: {', '.join(kinds)}", SwErrors.swInvalidDocumentType)
         return doc
 
     # --- SOLIDWORKS CAM ------------------------------------------------------------------------------------
@@ -161,7 +161,7 @@ class AddinToolOperations:
         if action not in CAM_ACTIONS:
             return self._result(False, f"action must be one of: {', '.join(CAM_ACTIONS)}", SwErrors.swInvalidParameter)
         try:
-            self._addin_document("cam")
+            self._addin_document("cam", ("Part",))
             app = self._cam_app()
             if action == "post":
                 return self._cam_post(app, filepath, overwrite)
