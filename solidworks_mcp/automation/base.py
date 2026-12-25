@@ -1019,7 +1019,7 @@ class SolidWorksAutomation:
         if doc is None:
             return None, self._result(
                 False,
-                "No document open. Use create_new_part first.",
+                "No document open. Use create_document or open_document first.",
                 SwErrors.swNoActiveDocument
             )
 

@@ -698,9 +698,13 @@ class SustainabilityOperations:
         res["data"]["changed_as_side_effect"] = {
             k: {"before": before[k], "after": v} for k, v in after.items() if k not in want and before.get(k) != v}
         if refused:
+            # Recycled content is fixed for many materials (SOLIDWORKS resets it): not a fault of the tool.
+            fixed = set(refused) == {"recycled_content_pct"}
             res = self._result(False, "SolidWorks did not keep: " + "; ".join(
                 f"{k} (asked {v['asked']}, is {v['is']})" for k, v in refused.items()) +
-                ". The other inputs were set.", SwErrors.swInvalidParameter, res["data"])
+                ". The other inputs were set." + (" SOLIDWORKS fixes the recycled content of many materials: use the value it "
+                                                "gives, or choose another material." if fixed else ""),
+                SwErrors.swInvalidParameter if fixed else SwErrors.swGeneralError, res["data"])
         elif res.get("success"):
             res["message"] = "Inputs set and read back. " + res["message"] + ". Save the part to keep them"
         return res

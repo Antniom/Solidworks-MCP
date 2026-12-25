@@ -27,6 +27,8 @@ class FakeEquationMgr:
         self._try(self.t[:index] + [text] + self.t[index + 1:])
 
     def _try(self, new):
+        if any(")" in x and "(" not in x for x in new):
+            return False
         names = {x.split("=")[0].strip().strip('"') for x in new}
         if any(r not in names for x in new for r in re.findall(r'"([^"]+)"', x.split("=", 1)[1])):
             return False
@@ -73,6 +75,18 @@ def test_missing_global_untouched_when_another_name_is_missing():
     q = FakeEquationMgr(broken)
     assert FeatureOperations._add_missing_global(FeatureOperations, q, "X", '"X" = 1') == -1
     assert q.t == broken
+
+
+@pytest.mark.parametrize("expr", ['"NOPE"*2', '1/)'])
+def test_refused_repair_leaves_the_equations_as_they_were(expr):
+    q = FakeEquationMgr(EQS[1:])
+    assert FeatureOperations._add_missing_global(FeatureOperations, q, "WB", f'"WB" = {expr}') == -1
+    assert sorted(q.t) == sorted(EQS[1:])
+
+
+def test_suppression_values_are_not_undefined_names():
+    eq = '"Fillet1" = IIF("WB" > 10, "suppressed", "unsuppressed")'
+    assert FeatureOperations._undefined_references([EQS[0], eq]) == {}
 
 
 @pytest.mark.parametrize("code", [-2147023174, -2147023170, -2147417848, 0x800706BA])

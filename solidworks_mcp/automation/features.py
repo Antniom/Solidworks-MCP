@@ -3858,24 +3858,38 @@ class FeatureOperations:
         for i, t in enumerate(texts):
             refs = re.findall(r'"([^"]+)"', t.split("=", 1)[1]) if "=" in t else []
             bad = {r for r in refs if "@" not in r and r.lower() not in defined
+                   and r.lower() not in ("suppressed", "unsuppressed")  # values of a suppression equation
                    and not r.lower().startswith("sw-")}  # "SW-Mass" and the like are built in
             if bad:
                 out[i] = bad
         return out
 
-    def _add_missing_global(self, eq_mgr, name: str, eq_text: str) -> int:
+    def _add_missing_global(self, eq_mgr, name: str, eq_text: str, doc=None) -> int:
         """Add a global variable that existing equations already reference (a model left broken by an earlier
         delete). SolidWorks refuses any add or edit while a reference is unresolved, so every equation that
         needs the name, directly or through another equation, is taken out, the variable is added, and they
-        are added again. Returns the new index, or -1 when this is not the case or another name is missing too."""
+        are added again. If SolidWorks refuses the new text, a stand-in value lets the others go back in and is
+        then deleted, and the dimensions it drove get their values back: the model is as it was found.
+        Returns the new index, or -1 when this is not the case, another name is missing too, or it was refused."""
         texts = self._equation_texts(eq_mgr)
         undefined = self._undefined_references(texts)
         if {r.lower() for refs in undefined.values() for r in refs} != {name.lower()}:
             return -1
+        if self._undefined_references(texts + [eq_text]).get(len(texts)):
+            return -1  # the new expression itself uses an undefined name
         out = self._dependent_equations(texts, name)
+        dims = {}
+        for i in out:
+            lhs = texts[i].split("=", 1)[0].strip().strip('"')
+            if doc is not None and "@" in lhs:
+                try:
+                    dims[lhs] = float(doc.Parameter(lhs).SystemValue)
+                except Exception as ex:
+                    logger.debug(f"value of {lhs}: {ex}")
         for i in reversed(out):
             eq_mgr.Delete(i)
-        added = eq_mgr.Add2(-1, eq_text, True) >= 0
+        accepted = eq_mgr.Add2(-1, eq_text, True) >= 0
+        added = accepted or eq_mgr.Add2(-1, f'"{name}" = 1', False) >= 0
         waiting = [texts[i] for i in out]
         progress = added
         while waiting and progress:  # an equation can only go in after the ones it uses
@@ -3884,7 +3898,18 @@ class FeatureOperations:
         if waiting:
             raise RuntimeError("these equations could not be put back, add them again: " + "; ".join(waiting))
         now = [t.split("=", 1)[0].strip().strip('"').lower() for t in self._equation_texts(eq_mgr)]
-        return now.index(name.lower())
+        idx = now.index(name.lower())
+        if accepted:
+            return idx
+        eq_mgr.Delete(idx)
+        for lhs, value in dims.items():
+            try:
+                doc.Parameter(lhs).SystemValue = value
+            except Exception as ex:
+                logger.warning(f"could not restore {lhs} = {value}: {ex}")
+        if dims:
+            get_attr_or_call(doc, "EditRebuild3")
+        return -1
 
     @staticmethod
     def _dependent_equations(texts: List[str], name: str) -> List[int]:
@@ -3918,12 +3943,13 @@ class FeatureOperations:
             eq_text = f'"{clean_name}" = {clean_expr}'
             idx = eq_mgr.Add2(-1, eq_text, True)
             if idx < 0:
-                idx = self._add_missing_global(eq_mgr, clean_name, eq_text)
+                idx = self._add_missing_global(eq_mgr, clean_name, eq_text, doc)
             if idx < 0:
                 undefined = self._undefined_references(self._equation_texts(eq_mgr))
                 hint = (f" SolidWorks refuses new equations while existing ones reference undefined names: "
                         f"{', '.join(sorted(set().union(*undefined.values())))}. Add those first."
-                        if undefined else "")
+                        if set().union(*undefined.values(), set()) - {clean_name} else
+                        " Check the expression.")
                 return self._result(
                     False,
                     f"Failed to add parameter/equation '{eq_text}' (EquationMgr.Add2 returned {idx}).{hint}",

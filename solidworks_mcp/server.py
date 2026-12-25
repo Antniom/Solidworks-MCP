@@ -1508,7 +1508,7 @@ def get_tool_timeout(tool_name: str, cfg: Any, arguments: Optional[dict] = None)
         except (TypeError, ValueError):
             wait = 90.0
         # exit wait + terminate + launch of a fresh SolidWorks
-        return wait + 120.0 + float(getattr(cfg, "startup_timeout", 180.0))
+        return wait + 240.0 + float(getattr(cfg, "startup_timeout", 180.0))
     elif tool_name in ("export_drawing",):
         return float(getattr(cfg, "export_timeout", 180.0))
     elif tool_name in ("mesh_and_run_simulation", "get_thermal_results") or (
