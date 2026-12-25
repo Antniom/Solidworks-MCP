@@ -1155,6 +1155,9 @@ _TOOL_HANDLERS: Dict[str, Callable[[dict], Dict[str, Any]]] = {
     'motion_study': _auto('motion_study', 'action', 'name', ('study_type', 'animation'), 'duration', ('motor', 'rotary'),
                           'location', 'direction', 'relative_to', 'speed', ('axis', 'y'), ('revolutions', 1),
                           ('frame_count', 24), 'filepath', 'time', 'unit'),
+    'cam': _auto('cam', 'action', ('regenerate', False), 'filepath', ('overwrite', False)),
+    'flow_simulation': _auto('flow_simulation', 'action', 'name', ('fluid', 'water'), 'condition', 'value', 'temperature_c',
+                             'faces', 'parameter', ('calculate', 'average'), 'mesh_level', 'max_iterations', 'gravity', 'unit'),
     'sustainability': _auto('sustainability', 'action', 'inputs', 'material_class', 'query', 'filepath',
                             ('report_type', 'docx'), ('overwrite', False)),
     'face_edit': _auto('face_edit', 'action', 'faces', 'distance', 'translate', ('patch', 'patch'), ('reverse', False), 'unit',
@@ -1445,6 +1448,7 @@ _REBUILD_HEAVY_TOOLS = frozenset({
     "combine_bodies", "create_pattern", "create_hole_wizard", "hole_linear", "scale_body", "flange", "sheet_metal_face",
     "sheet_metal_cut", "set_sheet_metal_thickness", "create_reference_plane", "reference_geometry", "close_sketch",
     "manage_parameters", "get_simulation_results", "list_topology", "inspect_topology", "measure_entities",
+    "cam", "flow_simulation",
     "sustainability",  # recalculates through the GaBi engine, once or twice per call
 })
 
@@ -1484,6 +1488,9 @@ def get_tool_timeout(tool_name: str, cfg: Any, arguments: Optional[dict] = None)
             n = 24
         per = 6.0 if str(arguments.get("action")) == "frames" else 0.0
         return min(3600.0, max(float(getattr(cfg, "rebuild_timeout", 300.0)), 60.0 + n * per))
+    if (tool_name == "flow_simulation" and (arguments or {}).get("action") == "run") or (
+            tool_name == "cam" and (arguments or {}).get("action") in ("run", "toolpaths")):
+        return float(getattr(cfg, "simulation_timeout", 3600.0))
     if tool_name in _REBUILD_HEAVY_TOOLS:
         # Each of these rebuilds the active document; a ~500-component top-level assembly with
         # flexible subassemblies takes 70-105 s per rebuild (MCP-070/071).
@@ -1534,7 +1541,7 @@ def get_tool_timeout(tool_name: str, cfg: Any, arguments: Optional[dict] = None)
 
 def _is_memory_heavy(name: str, arguments: dict) -> bool:
     """Calls that ran for 5 to 60 minutes without finishing on a PC short of memory (Dec 2026 reports)."""
-    if name == "mesh_and_run_simulation":
+    if name == "mesh_and_run_simulation" or (name == "flow_simulation" and arguments.get("action") == "run"):
         return True
     if name == "open_document":
         return str(arguments.get("filepath") or "").lower().endswith((".sldasm", ".slddrw") + _NEUTRAL_EXTS)
@@ -1560,6 +1567,7 @@ def _low_memory_stop(name: str, arguments: dict) -> Optional[str]:
     _low_memory_warned_at = now
     tip = {"mesh_and_run_simulation": " A larger element size, quality 'draft' or solver 'iterative' needs much less memory.",
            "open_document": " load_mode 'lightweight' opens an assembly with much less memory.",
+           "flow_simulation": " A lower mesh_level needs much less memory.",
            "manage_feature": ""}[name]
     return (f"Not started: {text}{tip} In this state '{name}' can run for a very long time without finishing. "
             "Call it again to run it anyway.")
@@ -1673,7 +1681,7 @@ async def call_tool(
                 return error_envelope(message=stop, error_code=int(SwErrors.swInvalidCall), error_name="swInvalidCall",
                                       data={"memory": system_memory(), "started": False}).to_call_tool_result()
             timeout = get_tool_timeout(name, cfg, arguments) + _startup_allowance(cfg)
-            if name != "mesh_and_run_simulation" and system_memory()["low"]:
+            if timeout < 3600.0 and system_memory()["low"]:
                 timeout *= 2.0  # paging: slow, but usually still getting there
             watchdog_timeout = float(getattr(cfg, "watchdog_timeout", 4.0))
             sta = get_sta_worker()

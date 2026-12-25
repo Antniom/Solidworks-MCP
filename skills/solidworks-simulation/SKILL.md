@@ -5,7 +5,8 @@ description: >-
   studies, study materials, fixtures, force and pressure loads, meshing, solving, and reading von Mises stress,
   displacement and factor of safety. Use for any request to check strength or stiffness of a SolidWorks part,
   even without the word FEA, e.g. "stress analysis", "will this bracket hold 500 N", "factor of safety",
-  "how much does it bend", "show the FEA results", or "análise de tensões", "simulação estática".
+  "how much does it bend", "show the FEA results", or "análise de tensões", "simulação estática". Also internal fluid
+  flow with Flow Simulation (CFD), e.g. "pressure drop through this manifold", "simulação de escoamento".
 ---
 
 # SolidWorks Simulation (FEA)
@@ -109,3 +110,18 @@ When little RAM is free, the first mesh/solve or large open is not started and t
 suggest closing programs or `restart_solidworks` after saving, and repeat the call to run it anyway. Cheaper runs:
 bigger elements, `"quality": "draft"`, `"solver": "iterative"`; assemblies open lighter with `open_document`
 `"load_mode": "lightweight"`.
+
+## Internal flow (Flow Simulation)
+
+`flow_simulation` needs the Flow Simulation add-in (it loads it) and a saved model. Internal flow of water or air only.
+
+1. Close the flow space: every opening needs a solid lid that touches all round. Conditions go on the lid's **inner** face.
+2. `{"action": "create_project", "name": "Flow1", "fluid": "water"}`.
+3. One `add_condition` per opening, value in SI: `{"action": "add_condition", "condition": "inlet_volume_flow", "value": 0.0004, "faces": [{"face": [0, 0, 5]}], "name": "In"}`, then a pressure (`static_pressure`, atmospheric without `value`) at the outlet. Pressures are absolute.
+4. `add_goal` for each number wanted, before the run: `static_pressure` at the inlet and outlet gives the pressure drop.
+5. `{"action": "settings", "mesh_level": 3}` (start low; raise it and run again until the goals stop changing), then `run`.
+
+- Mass and volume flow out of the space are negative. Compare inlet and outlet flow: they must balance.
+- A force goal on a wall is relative to the 101325 Pa reference, not absolute.
+- After changing the model, call `run` again: old results stay readable but belong to the old geometry.
+- The tool turns off the project's automatic rebuild, because its dialogs block SolidWorks after every model change.

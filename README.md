@@ -55,9 +55,9 @@ mechanical-engineering workflows, plus an interactive studio for adjusting dimen
 | `solidworks-interactive` | The studio with live dimension sliders |
 | `solidworks-assemblies` | Components, mates, kinematics, positional states, interference checks |
 | `solidworks-drawings` | Views, sections, model dimensions, BOM tables, PDF/DXF/DWG export |
-| `solidworks-simulation` | Static FEA: materials, fixtures, loads, mesh, results |
+| `solidworks-simulation` | FEA (materials, fixtures, loads, mesh, results) and internal flow with Flow Simulation |
 | `solidworks-sustainability` | Life cycle assessment: inputs, four impacts per stage, variants, reports |
-| `solidworks-dfm` | Design-for-manufacturing rules for CNC, sheet metal, molding and 3D printing |
+| `solidworks-dfm` | Design-for-manufacturing rules for CNC, sheet metal, molding and 3D printing; toolpaths, time and G-code with SOLIDWORKS CAM |
 | `solidworks-purchased-parts` | Default for fasteners, bearings and other catalogue parts: models their holes and seats, takes standard hardware from the Toolbox if installed, otherwise asks whether to download the parts or model them from the standard |
 | `solidworks-toolbox` | SolidWorks Toolbox hardware (first choice when installed) |
 | `solidworks-diagnostics` | Dialogs, rebuild errors, checkpoints, transactions and recovery |

@@ -1336,6 +1336,52 @@ def _build_tools() -> List[Tool]:
             }
         ),
         Tool(
+            name="cam",
+            description=("SOLIDWORKS CAM on the active part or assembly (the add-in loads by itself). 'status' lists machine, stock, "
+                         "post, features and operations with tools and times; 'extract_features' recognises holes, pockets, "
+                         "slots...; 'operation_plan' picks operations and tools (regenerate=true replaces existing ones); "
+                         "'toolpaths'; 'run' = these three; 'post' writes the NC program to filepath. Machine, stock and post "
+                         "are the ones set in SOLIDWORKS CAM: tell the user which were used."),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "action": {"type": "string", "enum": ["status", "extract_features", "operation_plan", "toolpaths", "run", "post"]},
+                    "regenerate": {"type": "boolean", "default": False},
+                    "filepath": {"type": "string", "description": "post: NC file to write"},
+                    "overwrite": {"type": "boolean", "default": False}
+                },
+                "required": ["action"], "additionalProperties": False
+            }
+        ),
+        Tool(
+            name="flow_simulation",
+            description=("SOLIDWORKS Flow Simulation, internal flow of water or air in the active, saved model. Order: "
+                         "create_project (name, fluid) -> add_condition per opening (condition, value in SI, faces = inner face "
+                         "of its lid) -> add_goal (parameter, faces) -> optional settings (mesh_level 1 coarse to 7 fine, "
+                         "max_iterations, gravity [x, y, z] m/s2) -> run -> results (goal values in SI). The flow space must be "
+                         "closed: every opening needs a solid lid. 'delete' removes a condition or goal by name; 'status' "
+                         "lists them. Without value a pressure condition is atmospheric."),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "action": {"type": "string", "enum": ["status", "create_project", "add_condition", "add_goal", "delete", "settings", "run", "results"]},
+                    "name": {"type": "string"},
+                    "fluid": {"type": "string", "enum": ["water", "air"], "default": "water"},
+                    "condition": {"type": "string", "enum": ["inlet_velocity", "inlet_volume_flow", "inlet_mass_flow", "outlet_velocity", "outlet_volume_flow", "outlet_mass_flow", "static_pressure", "total_pressure", "environment_pressure"]},
+                    "value": {"type": "number", "description": "m/s, m^3/s, kg/s or Pa (absolute)"},
+                    "temperature_c": {"type": "number", "description": "temperature of the incoming fluid"},
+                    "faces": {"type": "array", "items": _MODEL_REF, "minItems": 1, "description": _MODEL_REF_HINT},
+                    "parameter": {"type": "string", "enum": ["static_pressure", "total_pressure", "dynamic_pressure", "temperature", "density", "mass_flow", "volume_flow", "velocity", "force", "force_x", "force_y", "force_z", "shear_force", "heat_transfer_rate"]},
+                    "calculate": {"type": "string", "enum": ["min", "max", "average", "bulk_average"], "default": "average"},
+                    "mesh_level": {"type": "integer", "minimum": 1, "maximum": 7},
+                    "max_iterations": {"type": "integer", "minimum": 1},
+                    "gravity": _PT3,
+                    "unit": {"type": "string", "enum": ["mm", "inch", "m", "cm"]}
+                },
+                "required": ["action"], "additionalProperties": False
+            }
+        ),
+        Tool(
             name="create_reference_plane",
             description=("Create a reference plane. mode 'offset': parallel to a plane/planar face at distance (flip for "
                          "the other side); 'angle': through an edge/axis (2nd reference) at angle degrees to a plane/face "

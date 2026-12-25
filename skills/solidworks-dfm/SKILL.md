@@ -5,7 +5,8 @@ description: >-
   bending, injection molding and 3D printing (FDM, SLS, SLA, metal) limits such as inside corner radii, wall
   thickness, pocket depth, bend radii, hole-to-bend distance, draft, ribs and overhangs. Use when designing a
   part for a known process or reviewing one, e.g. "DFM check", "can this be machined", "is this printable",
-  "review for injection molding", "will this bend", or "verificar fabricabilidade".
+  "review for injection molding", "will this bend", or "verificar fabricabilidade". Also toolpaths, machining
+  time and G-code with SOLIDWORKS CAM, e.g. "how long to machine this", "gerar código G".
 ---
 
 # Design for manufacturing (DFM) in SolidWorks
@@ -121,6 +122,14 @@ Fixes are modelled with `solidworks-modeling`.
 - **Base Radii**: Fillet rib base with $R = 0.25 \times T_{\text{wall}}$ to reduce notch stress concentrations while preventing sink.
 
 ---
+
+### SOLIDWORKS CAM: machining time and G-code
+
+`cam` works on the active part. `{"action": "run"}` recognises the features (holes, pockets, slots, bosses), picks
+operations and tools, and makes toolpaths; the answer lists tools and times. `{"action": "post", "filepath": "C:/.../part.nc"}`
+writes the NC program. Machine, stock, tools and post are the ones set in SOLIDWORKS CAM, by default a *tutorial* mill and
+post: tell the user which were used, and that the program must be simulated and approved by them before cutting.
+A feature CAM did not recognise is missing from the list and from the time: compare the list with the part.
 
 ## 5. Review checklist
 
