@@ -1,0 +1,1 @@
+No documents are open.

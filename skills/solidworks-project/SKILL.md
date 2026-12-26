@@ -9,13 +9,14 @@ description: Run a whole multi-part SolidWorks product project from a project fo
 
 A product is modelled over many sessions, often by several agents. Everything an agent needs to continue must
 live in files in the project folder, not in a conversation. This skill sets that up and then drives the work.
+The tools named here belong to the `solidworks` MCP server.
 
 Files this workflow keeps in the project folder:
 
 | File | Purpose |
 |---|---|
 | `AGENT_CONTEXT.md` | The spec, the single source of truth and the tracklist. Read fully before modelling anything. |
-| `DECISIONS_LOG.md` | Append-only log of design decisions (`CAD-001`, `CAD-002`, …), with the reason for each. |
+| `DECISIONS_LOG.md` | Append-only log of design decisions (`CAD-001`, `CAD-002`, …), with the reason for each. The project board shows only a log kept directly in the project folder. |
 | `MCP_ISSUES.md` | Optional local log of tool problems; every problem is also sent with `report_issue`. |
 
 ## Step 1: find the project and its context
@@ -44,15 +45,17 @@ says it is unknown. Record unknowns as open questions; don't invent answers.
    - `[USER]`: decided by the user; never change it without asking.
    - `[DESIGN]`: proposed by you or the spec; may change within about ±10 %, logged.
    - `[VERIFY]`: model as written, confirm later (supplier data, test).
+   - `[RENDER]` / `[REF]`: read off a render or a reference document, not confirmed by the user; any `[USER]` or
+     `[DESIGN]` value wins over it.
    - Also clearances that must hold, e.g. "≥ 2.5 mm each side for the falling part".
 5. **Look:** reference images or renders. Which one wins in a conflict? Colours, finishes, brand look.
 6. **Materials and processes:** per part where known (sheet metal, injection moulding, CNC, 3D print, foam), and
    the manufacturing rules to respect.
 7. **Bought parts:** motors, sensors, bearings, slides, electronics, hardware, each with exact maker part number.
    Which have CAD (STEP) and which need a placeholder envelope?
-8. **Standards:** fasteners and norms (ISO/DIN), units, drawing standard. Fasteners are inserted from vendor CAD
-   (e.g. TraceParts) by the user. You model the holes to the norm and list what is needed; you don't model
-   fasteners.
+8. **Standards:** fasteners and norms (ISO/DIN), units, drawing standard. You model the holes to the norm and list
+   what is needed. The fasteners themselves come from where `solidworks-purchased-parts` says: the SolidWorks
+   Toolbox if it is installed, otherwise the user chooses between downloading them and having them modeled.
 9. **Conventions:** global coordinate system (origin, axes directions); part-number scheme; file names; folder
    structure; custom properties wanted (part number, description, material, supplier…).
 10. **Existing work:** what is already modelled, what is reused, what must not be touched.
@@ -133,7 +136,9 @@ saved, its interference check has no unexplained hits, its checks from the check
 have been looked at.
 
 Keep the tracklist in exactly this table form (columns `#`, `Module / step`, `Folder`, `Status`, `Evidence`,
-`Notes`) and the open questions as a list under `## Open questions`: `show_project_board` reads both.
+`Notes`) and the open questions as a list under `## Open questions`: `show_project_board` reads both. The board takes
+the first table in the file that has both a "module" or "step" column and a "status" column, so don't give an earlier
+table (bought parts, for example) both; there, use `Used in` and `CAD` instead.
 
 Show the user a short summary (modules, build order, key `[USER]` values, open questions) and get a "go" before
 modelling.
@@ -194,10 +199,11 @@ Never call `project_action` yourself: it belongs to the view. Elsewhere the same
   already in place.
 - No claim without evidence: a number comes from `inspect_model` or a measurement, a look comes from a capture
   you opened.
-- Don't model fasteners or other catalogue parts unless the user asks for that. Model holes, inserts and
-  bosses to the norm sizes, and write a `FASTENER_LIST_<module>.md` (in the project's bought-parts or module
-  folder) in the format from `solidworks-purchased-parts`, including where to get each part's CAD (TraceParts or
-  the maker).
+- Fasteners and other catalogue parts: model the holes, inserts and bosses to the norm sizes, and write a
+  `FASTENER_LIST_<module>.md` (in the project's bought-parts or module folder) in the format from
+  `solidworks-purchased-parts`, including where to get each part's CAD (Toolbox, TraceParts or the maker). Get the
+  parts in the order that skill gives: Toolbox first, otherwise ask whether to download or model them. Model one
+  yourself only when the user chooses that.
 - Bought parts without CAD become orange envelope parts (`BUY_<Vendor>_<PN>_ENVELOPE`, property `Envelope = Yes`)
   with the real outer size and mounting features.
 - When a context-window or session limit is near, save everything, update the tracklist, and write the next step
