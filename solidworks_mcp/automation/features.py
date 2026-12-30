@@ -25,7 +25,7 @@ import win32com.client
 import pythoncom
 
 from ..constants import SwErrors, SwEndConditions, SwDeleteSelectionOptions
-from ..core.com_compat import get_attr_or_call, null_dispatch, byref_bool
+from ..core.com_compat import get_attr_or_call, null_dispatch, byref_bool, set_feature_colour
 from ..core.post_conditions import capture_pre_mutation_state, verify_mutation_post_condition
 
 logger = logging.getLogger(__name__)
@@ -2068,20 +2068,15 @@ class FeatureOperations:
                     g_val = max(0.0, min(1.0, float(color_rgb[1]) / 255.0))
                     b_val = max(0.0, min(1.0, float(color_rgb[2]) / 255.0))
 
-                    import pythoncom, win32com.client
-                    arr = win32com.client.VARIANT(
-                        pythoncom.VT_ARRAY | pythoncom.VT_R8,
-                        [r_val, g_val, b_val, 0.5, 0.6, 0.4, 0.3, 0.0, 0.0]
-                    )
-                    null_callout = null_dispatch()
-                    feat.SetMaterialPropertyValues2(arr, config_scope, null_callout)
+                    faces = set_feature_colour(feat, [r_val, g_val, b_val, 0.5, 0.6, 0.4, 0.3, 0.0, 0.0],
+                                               int(config_scope or 1))
                     get_attr_or_call(doc, "GraphicsRedraw2")
 
                     return self._result(
                         True,
                         f"Successfully applied color RGB {color_rgb} to feature '{target_feat_name}'",
                         SwErrors.swSuccess,
-                        {"feature": target_feat_name, "color_rgb": color_rgb},
+                        {"feature": target_feat_name, "color_rgb": color_rgb, "faces_coloured": faces},
                     )
                 except Exception as ce:
                     return self._result(

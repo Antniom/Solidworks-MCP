@@ -248,6 +248,54 @@ def null_dispatch() -> Any:
         return None
     return win32com.client.VARIANT(pythoncom.VT_DISPATCH, None)
 
+
+def own_faces(feat: Any) -> list:
+    """The faces that belong to this feature (IFace2.GetFeature), [] for a feature without faces."""
+    try:
+        name = str(feat.Name)
+        return [f for f in (get_attr_or_call(feat, "GetFaces") or ())
+                if str(get_attr_or_call(f, "GetFeature").Name) == name]
+    except Exception:
+        return []
+
+
+def _shows_colour(obj: Any, values: Any, config_scope: int) -> bool:
+    try:
+        got = get_attr_or_call(obj, "GetMaterialPropertyValues2", config_scope, None)
+        return bool(got) and all(abs(float(g) - float(w)) < 0.006 for g, w in zip(got[:3], values[:3]))
+    except Exception:
+        return False
+
+
+def set_feature_colour(feat: Any, values: list, config_scope: int = 1) -> int:
+    """
+    Colour a feature. values: the nine MaterialPropertyValues. -> number of faces coloured, 0 when the
+    colour went on the feature itself (it has no faces of its own).
+
+    SolidWorks names a body after the last feature that changed it, and a colour on that feature paints
+    every face of the body without a colour of its own (Dec 2026 report). So the feature colour is
+    removed and the feature's own faces are coloured instead. Done for every feature, as face colours
+    win over a feature colour set later.
+    """
+    arr = win32com.client.VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_R8, [float(v) for v in values])
+    faces = own_faces(feat)
+    if not faces:
+        feat.SetMaterialPropertyValues2(arr, config_scope, null_dispatch())
+        return 0
+    try:
+        feat.RemoveMaterialProperty2(config_scope, null_dispatch())
+    except Exception as ex:
+        logger.debug(f"RemoveMaterialProperty2 on '{feat.Name}': {ex}")
+    for face in faces:
+        try:
+            face.SetMaterialPropertyValues2(arr, config_scope, null_dispatch())
+        except Exception:
+            pass
+        if not _shows_colour(face, values, config_scope):
+            face.MaterialPropertyValues = arr
+    return len(faces)
+
+
 def tight_body_box(body):
     """
     Exact bounding box [xmin, ymin, zmin, xmax, ymax, zmax] (m) of a solid body from

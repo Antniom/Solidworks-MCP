@@ -1268,7 +1268,7 @@ def _dispatch(name: str, arguments: dict) -> Dict[str, Any]:
     if name == "select" and isinstance(result, dict) and result.get("success"):
         sw_automation.remember_selection()
     elif name not in _KEEPS_REMEMBERED_SELECTION:
-        sw_automation.forget_selection()
+        sw_automation._remembered_picks = None
     return result
 
 

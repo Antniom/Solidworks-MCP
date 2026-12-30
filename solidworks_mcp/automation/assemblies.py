@@ -382,9 +382,6 @@ class AssemblyOperations:
         except Exception as ex:
             logger.debug(f"remember_selection: {ex}")
 
-    def forget_selection(self) -> None:
-        self._remembered_picks = None
-
     def recall_selection(self, doc) -> List[Any]:
         """What the last select call left selected in this document, or []."""
         title, picks = self._remembered_picks or (None, [])
