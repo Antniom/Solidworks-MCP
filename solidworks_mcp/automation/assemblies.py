@@ -367,6 +367,29 @@ class AssemblyOperations:
         except Exception:
             return None
 
+    _remembered_picks = None  # (document title, [entities]) left by the last select call
+
+    def remember_selection(self) -> None:
+        """Keep the entities that are selected now, for a tool that finds the selection emptied."""
+        self._remembered_picks = None
+        try:
+            doc = self._sw_app.ActiveDoc
+            sel_mgr = doc.SelectionManager
+            count = int(sel_mgr.GetSelectedObjectCount2(-1) or 0)
+            if 1 <= count <= 2:
+                self._remembered_picks = (self._get_doc_title(doc),
+                                          [sel_mgr.GetSelectedObject6(i, -1) for i in range(1, count + 1)])
+        except Exception as ex:
+            logger.debug(f"remember_selection: {ex}")
+
+    def forget_selection(self) -> None:
+        self._remembered_picks = None
+
+    def recall_selection(self, doc) -> List[Any]:
+        """What the last select call left selected in this document, or []."""
+        title, picks = self._remembered_picks or (None, [])
+        return list(picks) if picks and title == self._get_doc_title(doc) else []
+
     def add_mate(
         self,
         mate_type: str,
@@ -443,13 +466,17 @@ class AssemblyOperations:
                 # Re-select the two current picks with mark 1 (AddMate3 reads marked entities).
                 sel_mgr = doc.SelectionManager
                 count = int(sel_mgr.GetSelectedObjectCount2(-1) or 0)
-                if count != 2:
+                picked = [sel_mgr.GetSelectedObject6(i, -1) for i in (1, 2)] if count == 2 else []
+                if count == 0:
+                    # SolidWorks can drop the selection between the select calls and this one
+                    # (Dec 2026 report): use what select picked last.
+                    picked = self.recall_selection(doc)
+                if len(picked) != 2:
                     return self._result(
                         False,
-                        f"use_selection=true needs exactly 2 selected entities, found {count}.",
+                        f"use_selection=true needs exactly 2 selected entities, found {count or len(picked)}.",
                         SwErrors.swSelectionError,
                     )
-                picked = [sel_mgr.GetSelectedObject6(i, -1) for i in (1, 2)]
                 doc.ClearSelection2(True)
                 for i, ent in enumerate(picked):
                     ok_sel = False

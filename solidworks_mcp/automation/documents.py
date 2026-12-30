@@ -599,6 +599,11 @@ class DocumentOperations:
                     ".sldprt": SwDocumentTypes.swDocPART,
                     ".sldasm": SwDocumentTypes.swDocASSEMBLY,
                     ".slddrw": SwDocumentTypes.swDocDRAWING,
+                    # Templates open as the document type they are for: asking for a part made SolidWorks
+                    # refuse a .drwdot with "file requires repair" (Dec 2026 report).
+                    ".prtdot": SwDocumentTypes.swDocPART,
+                    ".asmdot": SwDocumentTypes.swDocASSEMBLY,
+                    ".drwdot": SwDocumentTypes.swDocDRAWING,
                 }
                 doc_type = type_map.get(ext, SwDocumentTypes.swDocPART)
                 

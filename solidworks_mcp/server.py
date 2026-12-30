@@ -1245,6 +1245,14 @@ def _dispatch_tool(name: str, arguments: dict) -> Dict[str, Any]:
         return sw_automation._result(False, str(e), SwErrors.swSolidWorksNotFound)
 
 
+# Read-only calls that may sit between select and add_mate(use_selection=true). Any other tool can
+# change the model or the user's intent, so the remembered picks are dropped after it.
+_KEEPS_REMEMBERED_SELECTION = frozenset({
+    "list_components", "get_document_info", "get_feature_tree", "measure_entities", "inspect_topology",
+    "list_open_documents", "inspect_assembly_kinematics", "capture_viewport",
+})
+
+
 def _dispatch(name: str, arguments: dict) -> Dict[str, Any]:
     handler = _TOOL_HANDLERS.get(name)
     if handler is None:
@@ -1256,7 +1264,12 @@ def _dispatch(name: str, arguments: dict) -> Dict[str, Any]:
         for key in unit_args:
             if arguments.get(key) is None:
                 arguments[key] = _session_unit()
-    return _with_auto_constrain(name, lambda: handler(arguments))
+    result = _with_auto_constrain(name, lambda: handler(arguments))
+    if name == "select" and isinstance(result, dict) and result.get("success"):
+        sw_automation.remember_selection()
+    elif name not in _KEEPS_REMEMBERED_SELECTION:
+        sw_automation.forget_selection()
+    return result
 
 
 
