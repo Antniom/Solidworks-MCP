@@ -6,6 +6,7 @@ import pytest
 from solidworks_mcp import server
 from solidworks_mcp.automation.assemblies import AssemblyOperations
 from solidworks_mcp.constants import SwDocumentTypes
+from solidworks_mcp.core.com_compat import set_feature_colour
 
 
 class Selection:
@@ -46,14 +47,59 @@ def test_picks_are_not_used_in_another_document(assembly):
 
 
 def test_picks_are_dropped_after_a_tool_that_can_change_the_model(monkeypatch):
-    calls = []
-    monkeypatch.setattr(server.sw_automation, "remember_selection", lambda: calls.append("remember"))
-    monkeypatch.setattr(server.sw_automation, "forget_selection", lambda: calls.append("forget"))
+    sw = server.sw_automation
+    monkeypatch.setattr(sw, "_remembered_picks", None, raising=False)
+    monkeypatch.setattr(sw, "remember_selection", lambda: setattr(sw, "_remembered_picks", ("a", ["f"])))
     ok = {"success": True, "message": "", "data": None}
+    seen = []
     for tool in ("select", "list_components", "add_component"):
         monkeypatch.setitem(server._TOOL_HANDLERS, tool, lambda a: dict(ok))
         server._dispatch(tool, {})
-    assert calls == ["remember", "forget"]
+        seen.append(bool(sw._remembered_picks))
+    assert seen == [True, True, False]
+
+
+class Face:
+    def __init__(self, owner):
+        self.owner, self.MaterialPropertyValues = owner, None
+
+    def GetFeature(self):
+        return self.owner
+
+    def SetMaterialPropertyValues2(self, arr, _scope, _names):
+        self.MaterialPropertyValues = list(getattr(arr, "value", arr))
+
+    def GetMaterialPropertyValues2(self, _scope, _names):
+        return self.MaterialPropertyValues
+
+
+class Feature:
+    def __init__(self, name):
+        self.Name, self.faces, self.colour = name, [], "old"
+
+    def GetFaces(self):
+        return self.faces
+
+    def RemoveMaterialProperty2(self, _scope, _names):
+        self.colour = None
+
+    def SetMaterialPropertyValues2(self, _arr, _scope, _names):
+        self.colour = "set"
+
+
+def test_feature_colour_goes_on_its_own_faces_only():
+    hole, plate = Feature("Hole"), Feature("Plate")
+    mine, other = Face(hole), Face(plate)
+    hole.faces = [mine, other]
+    assert set_feature_colour(hole, [0, 0.4, 0, 0.5, 0.6, 0.4, 0.3, 0, 0]) == 1
+    assert mine.MaterialPropertyValues[:3] == [0, 0.4, 0]
+    assert other.MaterialPropertyValues is None and hole.colour is None
+
+
+def test_feature_without_faces_is_coloured_itself():
+    plane = Feature("Plane1")
+    assert set_feature_colour(plane, [1, 0, 0, 1, 1, 0, 0, 0, 0]) == 0
+    assert plane.colour == "set"
 
 
 @pytest.mark.parametrize("ext,kind", [(".PRTDOT", SwDocumentTypes.swDocPART), (".ASMDOT", SwDocumentTypes.swDocASSEMBLY),

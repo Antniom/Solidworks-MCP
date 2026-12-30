@@ -1752,7 +1752,7 @@ class InspectionOperations:
             # A typed SAFEARRAY of doubles: a plain Python list is marshalled as an array of VARIANTs,
             # which SolidWorks misread (a beige request rendered dark green, MCP-014/016). The
             # feature-level set_color already used this form and gave the right colour.
-            from ..core.com_compat import null_dispatch
+            from ..core.com_compat import own_faces, set_feature_colour
             mat_arr = win32com.client.VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_R8, [float(v) for v in mat_vals])
 
             ttype = (target_type or "part").strip().lower()
@@ -1763,8 +1763,9 @@ class InspectionOperations:
                 feat = doc.FeatureByName(target_name)
                 if feat is None:
                     return self._result(False, f"Feature '{target_name}' not found.", SwErrors.swFeatureError)
-                feat.SetMaterialPropertyValues2(mat_arr, 1, null_dispatch())
-                readback = get_attr_or_call(feat, "GetMaterialPropertyValues2", 1, None)
+                coloured = own_faces(feat) if set_feature_colour(feat, mat_vals, 1) else []
+                readback = (get_attr_or_call(coloured[0], "MaterialPropertyValues") if coloured
+                            else get_attr_or_call(feat, "GetMaterialPropertyValues2", 1, None))
             elif ttype in ("occurrence", "component") and target_name:
                 comps = get_attr_or_call(doc, "GetComponents", False) or []
                 target_comp = None
@@ -1788,6 +1789,13 @@ class InspectionOperations:
                         if vals and len(vals) >= 3 and any(v >= 0 for v in vals[:3]):
                             overridden_by.append(f.Name)
                         f = f.GetNextFeature
+                    # Feature colours are stored on the feature's faces (set_feature_colour).
+                    for body in (get_attr_or_call(doc, "GetBodies2", 0, False) or ()):
+                        for face in (get_attr_or_call(body, "GetFaces") or ()):
+                            if get_attr_or_call(face, "HasMaterialPropertyValues"):
+                                owner = str(get_attr_or_call(face, "GetFeature").Name)
+                                if owner not in overridden_by:
+                                    overridden_by.append(owner)
                 except Exception:
                     pass
 
