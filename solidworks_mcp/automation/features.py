@@ -2068,7 +2068,7 @@ class FeatureOperations:
                     g_val = max(0.0, min(1.0, float(color_rgb[1]) / 255.0))
                     b_val = max(0.0, min(1.0, float(color_rgb[2]) / 255.0))
 
-                    faces = set_feature_colour(feat, [r_val, g_val, b_val, 0.5, 0.6, 0.4, 0.3, 0.0, 0.0],
+                    faces = set_feature_colour(feat, [r_val, g_val, b_val, 1.0, 1.0, 0.4, 0.3, 0.0, 0.0],
                                                int(config_scope or 1))
                     get_attr_or_call(doc, "GraphicsRedraw2")
 

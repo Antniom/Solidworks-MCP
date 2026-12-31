@@ -588,7 +588,7 @@ def _build_tools() -> List[Tool]:
                         "type": "integer",
                         "enum": [1, 2],
                         "default": 1,
-                        "description": "Suppression scope: 1=ThisConfiguration, 2=AllConfigurations"
+                        "description": "Suppression/colour scope: 1=ThisConfiguration, 2=AllConfigurations. Colours belong to display states: unless these are linked to configurations, 1 colours all of them too"
                     },
                     "color_rgb": {
                         "type": "array",
